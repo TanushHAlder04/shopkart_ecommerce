@@ -99,14 +99,11 @@ The checkout lifecycle is engineered for atomic consistency, zero double-payouts
 
 ## 3. Known Trade-Offs & Technical Decisions
 
-1. **JavaScript (ES Modules) vs TypeScript**:
-   - *Decision*: Built with modern ES Modules and JSDoc typing patterns.
-   - *Rationale*: Optimized for rapid iteration and minimal build pipeline complexity during initial architecture validation; TypeScript migration is planned as a non-breaking additive phase.
 
-2. **Synchronous Server Actions vs Webhook-Driven Completion**:
+1. **Synchronous Server Actions vs Webhook-Driven Completion**:
    - *Decision*: Orders are provisioned synchronously in a locked transaction, but payment confirmation and seller payouts are strictly driven asynchronously by Stripe webhooks.
    - *Rationale*: Prevents distributed transactions across network boundaries. The client polls `/api/orders/verify-payment` rather than trusting client-side success redirects, ensuring orders only display as paid once the database has committed the verified Stripe event.
 
-3. **Single Image Upload Worker vs Microservice**:
+2. **Single Image Upload Worker vs Microservice**:
    - *Decision*: Image transformation and hosting are offloaded directly to ImageKit via authenticated upload buffers.
    - *Rationale*: Keeps the Next.js runtime stateless and avoids server-side image processing memory spikes (e.g. sharp/imagemagick) in serverless Lambda functions.
