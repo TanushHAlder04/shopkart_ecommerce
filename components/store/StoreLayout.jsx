@@ -9,14 +9,14 @@ import SellerSidebar from "./StoreSidebar"
 import { useAuth } from "@clerk/nextjs"
 import axios from "axios"
 
-const StoreLayout = ({ children }) => {
+const StoreLayout = ({ children, initialStoreInfo = null }) => {
 
     const  {getToken} = useAuth()
 
 
-    const [isSeller, setIsSeller] = useState(false)
-    const [loading, setLoading] = useState(true)
-    const [storeInfo, setStoreInfo] = useState(null)
+    const [isSeller, setIsSeller] = useState(Boolean(initialStoreInfo))
+    const [loading, setLoading] = useState(!initialStoreInfo)
+    const [storeInfo, setStoreInfo] = useState(initialStoreInfo)
 
     const fetchIsSeller = async () => {
         try {
@@ -37,8 +37,10 @@ const StoreLayout = ({ children }) => {
     }
 
     useEffect(() => {
-        fetchIsSeller()
-    }, [])
+        if (!initialStoreInfo) {
+            fetchIsSeller()
+        }
+    }, [initialStoreInfo])
 
     return loading ? (
         <Loading />

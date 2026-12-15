@@ -1,4 +1,4 @@
-import { PlusIcon, SquarePenIcon, XIcon } from 'lucide-react';
+import { PencilIcon, PlusIcon, SquarePenIcon, Trash2Icon, XIcon } from 'lucide-react';
 import React, { useState } from 'react'
 import AddressModal from './AddressModal';
 import { useDispatch, useSelector } from 'react-redux';
@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import {useAuth, useUser} from '@clerk/nextjs'
 import axios from 'axios';
 import { fetchCart } from '@/lib/features/cart/cartSlice';
+import { deleteAddress } from '@/lib/features/address/addressSlice';
 import { placeOrderAction } from '@/app/actions/checkout';
 
 const OrderSummary = ({ totalPrice, items }) => {
@@ -24,8 +25,25 @@ const OrderSummary = ({ totalPrice, items }) => {
     const [paymentMethod, setPaymentMethod] = useState('COD');
     const [selectedAddress, setSelectedAddress] = useState(null);
     const [showAddressModal, setShowAddressModal] = useState(false);
+    const [editingAddress, setEditingAddress] = useState(null);
     const [couponCodeInput, setCouponCodeInput] = useState('');
     const [coupon, setCoupon] = useState('');
+
+    const handleDeleteAddress = async (addressId) => {
+        try {
+            const token = await getToken();
+            const { data } = await axios.delete(`/api/address?id=${addressId}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            dispatch(deleteAddress(addressId));
+            if (selectedAddress?.id === addressId) {
+                setSelectedAddress(null);
+            }
+            toast.success(data.message);
+        } catch (error) {
+            toast.error(error?.response?.data?.error || error.message);
+        }
+    }
 
     const handleCouponCode = async (event) => {
         event.preventDefault();
@@ -100,9 +118,31 @@ const OrderSummary = ({ totalPrice, items }) => {
                 <p>Address</p>
                 {
                     selectedAddress ? (
-                        <div className='flex gap-2 items-center'>
+                        <div className='flex gap-2 items-center justify-between'>
                             <p>{selectedAddress.name}, {selectedAddress.city}, {selectedAddress.state}, {selectedAddress.zip}</p>
-                            <SquarePenIcon onClick={() => setSelectedAddress(null)} className='cursor-pointer' size={18} />
+                            <div className='flex items-center gap-2 shrink-0'>
+                                <PencilIcon
+                                    onClick={() => {
+                                        setEditingAddress(selectedAddress);
+                                        setShowAddressModal(true);
+                                    }}
+                                    title="Edit address"
+                                    className='cursor-pointer hover:text-slate-700'
+                                    size={16}
+                                />
+                                <Trash2Icon
+                                    onClick={() => toast.promise(handleDeleteAddress(selectedAddress.id), { loading: 'Deleting Address...' })}
+                                    title="Delete address"
+                                    className='cursor-pointer hover:text-red-600'
+                                    size={16}
+                                />
+                                <SquarePenIcon
+                                    onClick={() => setSelectedAddress(null)}
+                                    title="Change address"
+                                    className='cursor-pointer hover:text-slate-700'
+                                    size={18}
+                                />
+                            </div>
                         </div>
                     ) : (
                         <div>
@@ -112,13 +152,13 @@ const OrderSummary = ({ totalPrice, items }) => {
                                         <option value="">Select Address</option>
                                         {
                                             addressList.map((address, index) => (
-                                                <option key={index} value={index}>{address.name}, {address.city}, {address.state}, {address.zip}</option>
+                                                <option key={address.id || index} value={index}>{address.name}, {address.city}, {address.state}, {address.zip}</option>
                                             ))
                                         }
                                     </select>
                                 )
                             }
-                            <button className='flex items-center gap-1 text-slate-600 mt-1' onClick={() => setShowAddressModal(true)} >Add Address <PlusIcon size={18} /></button>
+                            <button className='flex items-center gap-1 text-slate-600 mt-1' onClick={() => { setEditingAddress(null); setShowAddressModal(true); }} >Add Address <PlusIcon size={18} /></button>
                         </div>
                     )
                 }
@@ -162,7 +202,16 @@ const OrderSummary = ({ totalPrice, items }) => {
             </div>
             <button onClick={e => toast.promise(handlePlaceOrder(e), { loading: 'placing Order...' })} className='w-full bg-slate-700 text-white py-2.5 rounded hover:bg-slate-900 active:scale-95 transition-all'>Place Order</button>
 
-            {showAddressModal && <AddressModal setShowAddressModal={setShowAddressModal} />}
+            {showAddressModal && (
+                <AddressModal
+                    setShowAddressModal={(open) => {
+                        setShowAddressModal(open);
+                        if (!open) setEditingAddress(null);
+                    }}
+                    editingAddress={editingAddress}
+                    onSaved={(saved) => setSelectedAddress(saved)}
+                />
+            )}
 
         </div>
     )

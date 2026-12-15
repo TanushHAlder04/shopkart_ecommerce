@@ -7,8 +7,11 @@ import { NextResponse } from "next/server"
 //Approve Seller
 export async function POST(request) {
     try {
-        const { userId } = await auth()
-        const isAdmin = await authAdmin(userId)
+        const { userId, sessionClaims } = await auth()
+        if (!userId) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+        }
+        const isAdmin = await authAdmin(userId, sessionClaims)
 
         if (!isAdmin) {
             return NextResponse.json({ error: 'not authorized' }, { status: 401 })
@@ -39,25 +42,28 @@ export async function POST(request) {
 }
 
 //Get all pending and rejected stores  
-export async function GET(request){
+export async function GET(request) {
     try {
-        const { userId } = await auth()
-        const isAdmin = await authAdmin(userId)
+        const { userId, sessionClaims } = await auth()
+        if (!userId) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+        }
+        const isAdmin = await authAdmin(userId, sessionClaims)
 
-        if(!isAdmin){
-            return NextResponse.json({error: 'not authorized'},{status: 401})
+        if (!isAdmin) {
+            return NextResponse.json({ error: 'not authorized' }, { status: 401 })
         }
 
         const stores = await prisma.store.findMany({
-            where: {status: {in: ["pending","rejected"]}},
-            include: {user: true}
+            where: { status: { in: ["pending", "rejected"] } },
+            include: { user: true }
         })
 
         return NextResponse.json({ stores })
 
     } catch (error) {
         console.error(error);
-        return NextResponse.json({error: error.code || error.message}, {status:400})
+        return NextResponse.json({ error: error.code || error.message }, { status: 400 })
     }
 }
 

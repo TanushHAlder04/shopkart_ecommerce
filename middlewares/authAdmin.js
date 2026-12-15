@@ -1,19 +1,34 @@
-import { clerkClient } from "@clerk/nextjs/server"
+import { auth } from "@clerk/nextjs/server";
 
-
-const authAdmin = async(userId) => {
+/**
+ * Verifies whether the current authenticated user has the `admin` role
+ * via Clerk's `publicMetadata` exposed on `sessionClaims` (zero extra API calls).
+ */
+const authAdmin = async (userId, sessionClaims) => {
     try {
-        if(!userId) return false
+        if (userId === null || userId === "") return false;
 
-        const client = await clerkClient()
-        const user = await client.users.getUser(userId)
+        let resolvedUserId = userId;
+        let resolvedClaims = sessionClaims;
 
-        return process.env.ADMIN_EMAIL.split(',').includes(user.emailAddresses[0].emailAddress)
+        if (!resolvedUserId || !resolvedClaims) {
+            const session = await auth();
+            resolvedUserId = resolvedUserId ?? session.userId;
+            resolvedClaims = resolvedClaims ?? session.sessionClaims;
+        }
+
+        if (!resolvedUserId) return false;
+
+        const role =
+            resolvedClaims?.metadata?.role ??
+            resolvedClaims?.publicMetadata?.role ??
+            resolvedClaims?.public_metadata?.role;
+
+        return role === "admin";
     } catch (error) {
-        console.error(error)
-        return false
-        
+        console.error(error);
+        return false;
     }
-}
+};
 
-export default authAdmin
+export default authAdmin;

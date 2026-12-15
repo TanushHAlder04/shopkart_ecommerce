@@ -8,8 +8,11 @@ import { NextResponse } from "next/server";
 //Add new coupon
 export async function POST(request) {
     try {
-        const { userId } = await auth()
-        const isAdmin = await authAdmin(userId)
+        const { userId, sessionClaims } = await auth()
+        if (!userId) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+        }
+        const isAdmin = await authAdmin(userId, sessionClaims)
 
         if (!isAdmin) {
             return NextResponse.json({ error: "Not Authorized" }, { status: 401 })
@@ -40,8 +43,11 @@ export async function POST(request) {
 //Delete coupon /api/coupon?id=couponId
 export async function DELETE(request) {
     try {
-        const { userId } = await auth()
-        const isAdmin = await authAdmin(userId)
+        const { userId, sessionClaims } = await auth()
+        if (!userId) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+        }
+        const isAdmin = await authAdmin(userId, sessionClaims)
 
         if (!isAdmin) {
             return NextResponse.json({ error: "Not Authorized" }, { status: 401 })
@@ -66,8 +72,11 @@ export async function DELETE(request) {
 //Get all Coupons
 export async function GET(request) {
     try {
-        const { userId } = await auth()
-        const isAdmin = await authAdmin(userId)
+        const { userId, sessionClaims } = await auth()
+        if (!userId) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+        }
+        const isAdmin = await authAdmin(userId, sessionClaims)
 
         if (!isAdmin) {
             return NextResponse.json({ error: "Not Authorized" }, { status: 401 })

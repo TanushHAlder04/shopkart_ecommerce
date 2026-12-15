@@ -6,8 +6,11 @@ import {  NextResponse } from "next/server"
 //Toggle store is active  
 export async function POST(request){
     try {
-        const { userId } = await auth()
-        const isAdmin = await authAdmin(userId)
+        const { userId, sessionClaims } = await auth()
+        if (!userId) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+        }
+        const isAdmin = await authAdmin(userId, sessionClaims)
 
         if(!isAdmin){
             return NextResponse.json({error: 'not authorized'},{status: 401})
