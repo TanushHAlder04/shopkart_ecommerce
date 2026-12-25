@@ -1,17 +1,5 @@
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
-
-let redis;
-try {
-    if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-        redis = new Redis({
-            url: process.env.UPSTASH_REDIS_REST_URL,
-            token: process.env.UPSTASH_REDIS_REST_TOKEN,
-        });
-    }
-} catch (e) {
-    console.warn("Upstash Redis initialization warning:", e);
-}
+import { redis } from "@/lib/redis";
 
 // 1. Store creation: 3 requests per 1 day by userId
 export const storeCreateLimiter = redis ? new Ratelimit({

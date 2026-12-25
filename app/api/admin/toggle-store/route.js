@@ -1,4 +1,6 @@
+import { recordAuditLog } from "@/lib/audit"
 import { prisma } from "@/lib/prisma"
+import { invalidateProductCache } from "@/lib/productCache"
 import authAdmin from "@/middlewares/authAdmin"
 import { auth } from '@clerk/nextjs/server';
 import {  NextResponse } from "next/server"
@@ -30,9 +32,19 @@ export async function POST(request){
             return NextResponse.json({error:"store not found"},{status:400})
             }
 
-            await prisma.store.update({
+            const updatedStore = await prisma.store.update({
                 where:{id: storeId},
                 data:{ isActive: !store.isActive}
+            })
+
+            await invalidateProductCache()
+            await recordAuditLog({
+                actorId: userId,
+                actorRole: "admin",
+                action: "STORE_STATUS_TOGGLED",
+                resourceType: "Store",
+                resourceId: storeId,
+                details: { previousIsActive: store.isActive, newIsActive: updatedStore.isActive }
             })
 
             return NextResponse.json({message:"Store updated successfully"})

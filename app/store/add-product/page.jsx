@@ -1,5 +1,6 @@
 'use client'
 import { assets } from "@/assets/assets"
+import { PRODUCT_CATEGORIES } from "@/lib/categories"
 import { useAuth } from "@clerk/nextjs"
 import axios from "axios"
 import Image from "next/image"
@@ -8,7 +9,7 @@ import { toast } from "react-hot-toast"
 
 export default function StoreAddProduct() {
 
-    const categories = ['Electronics', 'Clothing', 'Home & Kitchen', 'Beauty & Health', 'Toys & Games', 'Sports & Outdoors', 'Books & Media', 'Food & Drink', 'Hobbies & Crafts', 'Others']
+    const categories = PRODUCT_CATEGORIES
 
     const [images, setImages] = useState({ 1: null, 2: null, 3: null, 4: null })
     const [productInfo, setProductInfo] = useState({
@@ -16,6 +17,7 @@ export default function StoreAddProduct() {
         description: "",
         mrp: 0,
         price: 0,
+        stockQuantity: 10,
         category: "",
     })
     const [loading, setLoading] = useState(false)
@@ -59,6 +61,7 @@ export default function StoreAddProduct() {
             formData.append('description',productInfo.description)
             formData.append('mrp',productInfo.mrp)
             formData.append('price',productInfo.price)
+            formData.append('stockQuantity',productInfo.stockQuantity)
             formData.append('category',productInfo.category)
 
             //Adding  Images To FormData
@@ -77,6 +80,7 @@ export default function StoreAddProduct() {
                   description: "",
                    mrp: 0,
                   price: 0,
+                  stockQuantity: 10,
                    category: "",
              })
     
@@ -125,6 +129,10 @@ export default function StoreAddProduct() {
                 <label htmlFor="" className="flex flex-col gap-2 ">
                     Offer Price ($)
                     <input type="number" name="price" onChange={onChangeHandler} value={productInfo.price} placeholder="0" rows={5} className="w-full max-w-45 p-2 px-4 outline-none border border-slate-200 rounded resize-none" required />
+                </label>
+                <label htmlFor="" className="flex flex-col gap-2 ">
+                    Stock Quantity
+                    <input type="number" min="0" step="1" name="stockQuantity" onChange={onChangeHandler} value={productInfo.stockQuantity} placeholder="10" className="w-full max-w-45 p-2 px-4 outline-none border border-slate-200 rounded" required />
                 </label>
             </div>
 

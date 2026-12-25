@@ -5,13 +5,48 @@ import { useSelector } from "react-redux";
 import Rating from "./Rating";
 import { useState } from "react";
 import RatingModal from "./RatingModal";
+import { useAuth } from "@clerk/nextjs";
+import axios from "axios";
+import toast from "react-hot-toast";
+import { extractApiError } from "@/lib/apiResponse";
 
-const OrderItem = ({ order }) => {
+const STATUS_STYLES = {
+    ORDER_PLACED: "text-blue-600 bg-blue-100",
+    PROCESSING: "text-amber-600 bg-amber-100",
+    SHIPPED: "text-indigo-600 bg-indigo-100",
+    DELIVERED: "text-green-600 bg-green-100",
+    CANCELLED: "text-red-600 bg-red-100",
+};
 
+const OrderItem = ({ order, onCancelled }) => {
     const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '$';
     const [ratingModal, setRatingModal] = useState(null);
+    const [cancelling, setCancelling] = useState(false);
 
+    const { getToken } = useAuth();
     const { ratings } = useSelector(state => state.rating);
+
+    const canCancel = order.status === "ORDER_PLACED";
+    const statusClass = STATUS_STYLES[order.status] || "text-slate-500 bg-slate-100";
+
+    const handleCancelOrder = async () => {
+        setCancelling(true);
+        try {
+            const token = await getToken();
+            const { data } = await axios.post(
+                '/api/orders/cancel',
+                { orderId: order.id, reason: "Cancelled by customer" },
+                { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const updatedOrder = data?.data?.order || { ...order, status: "CANCELLED" };
+            toast.success(data?.data?.message || "Order cancelled");
+            onCancelled?.(updatedOrder);
+        } catch (error) {
+            toast.error(extractApiError(error, "Failed to cancel order"));
+        } finally {
+            setCancelling(false);
+        }
+    };
 
     return (
         <>
@@ -37,7 +72,8 @@ const OrderItem = ({ order }) => {
                                         {ratings.find(rating => order.id === rating.orderId && item.product.id === rating.productId)
                                             ? <Rating value={ratings.find(rating => order.id === rating.orderId && item.product.id === rating.productId).rating} />
                                             : <button onClick={() => setRatingModal({ orderId: order.id, productId: item.product.id })} className={`text-blue-600 hover:bg-blue-50 font-medium px-2 py-0.5 rounded transition ${order.status !== "DELIVERED" && 'hidden'}`}>Rate Product</button>
-                                        }</div>
+                                        }
+                                    </div>
                                     {ratingModal && <RatingModal ratingModal={ratingModal} setRatingModal={setRatingModal} />}
                                 </div>
                             </div>
@@ -55,16 +91,20 @@ const OrderItem = ({ order }) => {
 
                 <td className="text-left space-y-2 text-sm max-md:hidden">
                     <div
-                        className={`flex items-center justify-center gap-1 rounded-full p-1 ${order.status === 'confirmed'
-                            ? 'text-yellow-500 bg-yellow-100'
-                            : order.status === 'delivered'
-                                ? 'text-green-500 bg-green-100'
-                                : 'text-slate-500 bg-slate-100'
-                            }`}
+                        className={`flex items-center justify-center gap-1 rounded-full p-1 px-2 capitalize ${statusClass}`}
                     >
                         <DotIcon size={10} className="scale-250" />
                         {order.status.split('_').join(' ').toLowerCase()}
                     </div>
+                    {canCancel && (
+                        <button
+                            disabled={cancelling}
+                            onClick={handleCancelOrder}
+                            className="w-full text-xs text-red-600 border border-red-200 hover:bg-red-50 rounded py-1 transition disabled:opacity-50"
+                        >
+                            {cancelling ? "Cancelling..." : "Cancel Order"}
+                        </button>
+                    )}
                 </td>
             </tr>
             {/* Mobile */}
@@ -74,10 +114,19 @@ const OrderItem = ({ order }) => {
                     <p>{order.address.city}, {order.address.state}, {order.address.zip}, {order.address.country}</p>
                     <p>{order.address.phone}</p>
                     <br />
-                    <div className="flex items-center">
-                        <span className='text-center mx-auto px-6 py-1.5 rounded bg-green-100 text-green-700' >
+                    <div className="flex items-center gap-2">
+                        <span className={`text-center px-6 py-1.5 rounded capitalize ${statusClass}`}>
                             {order.status.replace(/_/g, ' ').toLowerCase()}
                         </span>
+                        {canCancel && (
+                            <button
+                                disabled={cancelling}
+                                onClick={handleCancelOrder}
+                                className="text-xs text-red-600 border border-red-200 hover:bg-red-50 rounded px-3 py-1.5 transition disabled:opacity-50"
+                            >
+                                {cancelling ? "Cancelling..." : "Cancel"}
+                            </button>
+                        )}
                     </div>
                 </td>
             </tr>
@@ -87,7 +136,7 @@ const OrderItem = ({ order }) => {
                 </td>
             </tr>
         </>
-    )
-}
+    );
+};
 
-export default OrderItem
+export default OrderItem;

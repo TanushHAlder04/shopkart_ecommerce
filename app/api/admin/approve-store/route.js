@@ -1,4 +1,6 @@
+import { recordAuditLog } from "@/lib/audit"
 import { prisma } from "@/lib/prisma"
+import { invalidateProductCache } from "@/lib/productCache"
 import authAdmin from "@/middlewares/authAdmin"
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from "next/server"
@@ -24,11 +26,29 @@ export async function POST(request) {
                 where: { id: storeId },
                 data: { status: "approved", isActive: true }
             })
+            await invalidateProductCache()
+            await recordAuditLog({
+                actorId: userId,
+                actorRole: "admin",
+                action: "STORE_APPROVED",
+                resourceType: "Store",
+                resourceId: storeId,
+                details: { status: "approved", isActive: true }
+            })
         }
         else if (status == 'rejected') {
             await prisma.store.update({
                 where: { id: storeId },
                 data: { status: "rejected" }
+            })
+            await invalidateProductCache()
+            await recordAuditLog({
+                actorId: userId,
+                actorRole: "admin",
+                action: "STORE_REJECTED",
+                resourceType: "Store",
+                resourceId: storeId,
+                details: { status: "rejected" }
             })
         }
 

@@ -188,7 +188,9 @@ describe("Tier 1 Security & Authorization Unit Tests", () => {
             const res = await getOrders(req);
             expect(res.status).toBe(401);
             const body = await res.json();
-            expect(body.error).toBe("Unauthorized");
+            expect(body.success).toBe(false);
+            expect(body.error.code).toBe("UNAUTHORIZED");
+            expect(body.error.message).toBe("Unauthorized");
         });
     });
 

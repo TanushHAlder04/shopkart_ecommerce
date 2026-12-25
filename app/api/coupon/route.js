@@ -1,49 +1,69 @@
+import { apiError, apiHandleError, apiOk, ERROR_CODES } from "@/lib/apiResponse";
 import { prisma } from "@/lib/prisma";
-import { auth } from '@clerk/nextjs/server';
-import { NextResponse } from "next/server";
+import { couponValidateSchema, formatZodError } from "@/lib/validationSchemas";
 import { couponApplyLimiter, checkRateLimit } from "@/middlewares/rateLimit";
+import { auth } from "@clerk/nextjs/server";
 
-//Verify Coupon 
+// Verify Coupon
 export async function POST(request) {
     try {
-        const { userId, has } = await auth()
+        const { userId, has } = await auth();
         if (!userId) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+            return apiError(ERROR_CODES.UNAUTHORIZED, "Unauthorized", 401);
         }
 
         const limitRes = await checkRateLimit(couponApplyLimiter, userId);
         if (!limitRes.success) {
-            return NextResponse.json({ error: "Too many attempts. Please wait a few seconds." }, { status: 429 });
+            return apiError(
+                ERROR_CODES.RATE_LIMITED,
+                "Too many attempts. Please wait a few seconds.",
+                429
+            );
         }
 
-        const {code} = await request.json()
+        const body = await request.json().catch(() => null);
+        const parsed = couponValidateSchema.safeParse(body);
+        if (!parsed.success) {
+            return apiError(ERROR_CODES.VALIDATION_ERROR, formatZodError(parsed.error), 400);
+        }
+
+        const code = parsed.data.code.toUpperCase();
 
         const coupon = await prisma.coupon.findUnique({
-            where : {code: code.toUpperCase(),
-              expiresAt : {gt: new Date()}
-            }
-        })
-        if(!coupon){
-            return NextResponse.json({error: "Coupon Not Found"},{status: 404})
+            where: {
+                code,
+                expiresAt: { gt: new Date() },
+            },
+        });
+
+        if (!coupon) {
+            return apiError(ERROR_CODES.NOT_FOUND, "Coupon not found or expired", 404);
         }
-        if(coupon.forNewUser){
-            const useorders = await prisma.order.findMany({where: {userId}})
-            if(useorders.length > 0){
-                 return NextResponse.json({error: "Coupon Valid For New Users"},{status: 404})
+
+        if (coupon.forNewUser) {
+            const userOrderCount = await prisma.order.count({ where: { userId } });
+            if (userOrderCount > 0) {
+                return apiError(
+                    ERROR_CODES.FORBIDDEN,
+                    "Coupon valid for new users only",
+                    403
+                );
             }
         }
 
-        if(coupon.forMember){
-            const hasPlusPlan = has({plan :'plus'})
-            if(!hasPlusPlan){
-                return NextResponse.json({error: "Coupon Valid For Members Only"},{status: 404})
+        if (coupon.forMember) {
+            const hasPlusPlan = typeof has === "function" ? has({ plan: "plus" }) : false;
+            if (!hasPlusPlan) {
+                return apiError(
+                    ERROR_CODES.FORBIDDEN,
+                    "Coupon valid for Plus members only",
+                    403
+                );
             }
         }
-        return NextResponse.json({coupon})
 
+        return apiOk({ coupon });
     } catch (error) {
-        console.error(error)
-        return NextResponse.json({error : error.code || error.message} , { status : 400 })
+        return apiHandleError(error, "Failed to validate coupon");
     }
-    
 }

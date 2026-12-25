@@ -8,6 +8,7 @@ import {useAuth, useUser} from '@clerk/nextjs'
 import axios from 'axios';
 import { fetchCart } from '@/lib/features/cart/cartSlice';
 import { deleteAddress } from '@/lib/features/address/addressSlice';
+import { extractApiError } from '@/lib/apiResponse';
 import { placeOrderAction } from '@/app/actions/checkout';
 
 const OrderSummary = ({ totalPrice, items }) => {
@@ -54,11 +55,11 @@ const OrderSummary = ({ totalPrice, items }) => {
             const token = await getToken();
             const {data} = await axios.post('/api/coupon',{code: couponCodeInput},{headers :{Authorization :`Bearer ${token}`}})
 
-            setCoupon(data.coupon)
+            setCoupon(data?.data?.coupon || data.coupon)
             toast.success('Coupon Applied')
 
         } catch (error) {
-            toast.error(error?.response?.data?.error || error.message)
+            toast.error(extractApiError(error))
         }
         
     }

@@ -24,7 +24,11 @@ const ProductDetails = ({ product }) => {
         dispatch(addToCart({ productId }))
     }
 
-    const averageRating = product.rating.reduce((acc, item) => acc + item.rating, 0) / product.rating.length;
+    const ratings = Array.isArray(product.rating) ? product.rating : [];
+    const averageRating = ratings.length > 0
+        ? ratings.reduce((acc, item) => acc + item.rating, 0) / ratings.length
+        : 0;
+    const isAvailable = product.inStock && (typeof product.stockQuantity !== 'number' || product.stockQuantity > 0);
     
     return (
         <div className="flex max-lg:flex-col gap-12">
@@ -46,7 +50,7 @@ const ProductDetails = ({ product }) => {
                     {Array(5).fill('').map((_, index) => (
                         <StarIcon key={index} size={14} className='text-transparent mt-0.5' fill={averageRating >= index + 1 ? "#00C950" : "#D1D5DB"} />
                     ))}
-                    <p className="text-sm ml-3 text-slate-500">{product.rating.length} Reviews</p>
+                    <p className="text-sm ml-3 text-slate-500">{ratings.length} Reviews</p>
                 </div>
                 <div className="flex items-start my-6 gap-3 text-2xl font-semibold text-slate-800">
                     <p> {currency}{product.price} </p>
@@ -56,7 +60,14 @@ const ProductDetails = ({ product }) => {
                     <TagIcon size={14} />
                     <p>Save {((product.mrp - product.price) / product.mrp * 100).toFixed(0)}% right now</p>
                 </div>
-                <div className="flex items-end gap-5 mt-10">
+                <p className={`mt-3 text-sm font-medium ${isAvailable ? 'text-green-600' : 'text-red-500'}`}>
+                    {isAvailable
+                        ? typeof product.stockQuantity === 'number'
+                            ? `In Stock (${product.stockQuantity} available)`
+                            : 'In Stock'
+                        : 'Out of Stock'}
+                </p>
+                <div className="flex items-end gap-5 mt-8">
                     {
                         cart[productId] && (
                             <div className="flex flex-col gap-3">
@@ -65,8 +76,12 @@ const ProductDetails = ({ product }) => {
                             </div>
                         )
                     }
-                    <button onClick={() => !cart[productId] ? addToCartHandler() : router.push('/cart')} className="bg-slate-800 text-white px-10 py-3 text-sm font-medium rounded hover:bg-slate-900 active:scale-95 transition">
-                        {!cart[productId] ? 'Add to Cart' : 'View Cart'}
+                    <button
+                        disabled={!isAvailable && !cart[productId]}
+                        onClick={() => !cart[productId] ? addToCartHandler() : router.push('/cart')}
+                        className="bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white px-10 py-3 text-sm font-medium rounded hover:bg-slate-900 active:scale-95 transition"
+                    >
+                        {!isAvailable && !cart[productId] ? 'Out of Stock' : !cart[productId] ? 'Add to Cart' : 'View Cart'}
                     </button>
                 </div>
                 <hr className="border-gray-300 my-5" />

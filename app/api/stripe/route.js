@@ -1,6 +1,9 @@
 import Stripe from "stripe";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { restoreStockInRedis } from "@/lib/inventory";
+import { invalidateProductCache } from "@/lib/productCache";
+import { recordAuditLog } from "@/lib/audit";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -45,7 +48,12 @@ export async function POST(request) {
 
                     const order = await tx.order.update({
                         where: { id },
-                        data: { isPaid: true },
+                        data: {
+                            isPaid: true,
+                            ...(session.payment_intent
+                                ? { paymentIntentId: String(session.payment_intent) }
+                                : {}),
+                        },
                         include: { store: true }
                     });
 
@@ -91,6 +99,8 @@ export async function POST(request) {
                     console.error(`Failed vendor transfer for store ${transfer.storeId}:`, transferErr);
                 }
             }
+
+            await invalidateProductCache();
         };
 
         const handleFailureOrExpiry = async (session) => {
@@ -98,9 +108,10 @@ export async function POST(request) {
             if (appId !== 'ShopKart' || !orderId) return;
 
             const orderIdsArray = orderId.split(",");
+            const itemsToRestore = [];
 
             await prisma.$transaction(async (tx) => {
-                // Record the event inside the transaction
+                // Record the event inside the transaction for idempotency
                 await tx.stripeEvent.create({
                     data: { id: event.id }
                 });
@@ -112,11 +123,18 @@ export async function POST(request) {
                     });
 
                     if (order && !order.isPaid) {
-                        // Restore product inventory
+                        // Restore integer product inventory atomically
                         for (const item of order.orderItems) {
                             await tx.product.update({
                                 where: { id: item.productId },
-                                data: { inStock: true }
+                                data: {
+                                    stockQuantity: { increment: item.quantity },
+                                    inStock: true
+                                }
+                            });
+                            itemsToRestore.push({
+                                productId: item.productId,
+                                quantity: item.quantity,
                             });
                         }
                         // Remove un-paid expired order
@@ -126,6 +144,26 @@ export async function POST(request) {
                     }
                 }
             });
+
+            if (itemsToRestore.length > 0) {
+                await Promise.all([
+                    ...itemsToRestore.map((item) =>
+                        restoreStockInRedis(item.productId, item.quantity)
+                    ),
+                    invalidateProductCache(),
+                    recordAuditLog({
+                        actorId: "stripe_webhook",
+                        actorRole: "system",
+                        action: "ORDER_EXPIRED_STOCK_RESTORED",
+                        resourceType: "Order",
+                        resourceId: orderId,
+                        details: {
+                            eventType: event.type,
+                            restoredItems: itemsToRestore,
+                        },
+                    }),
+                ]);
+            }
         };
 
         switch (event.type) {

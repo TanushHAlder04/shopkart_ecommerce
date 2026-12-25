@@ -30,23 +30,31 @@ model User {
 
 // Required for creating a Product: name, description, mrp, price, images, category, storeId
 model Product {
-    id          String   @id @default(cuid())
-    name        String
-    description String
-    mrp         Float
-    price       Float
-    images      String[]
-    category    String
-    inStock     Boolean  @default(true)
-    fts         Unsupported("tsvector")?
-    storeId     String
-    createdAt   DateTime @default(now())
-    updatedAt   DateTime @updatedAt
+    id            String                    @id @default(cuid())
+    name          String
+    description   String
+    mrp           Float
+    price         Float
+    images        String[]
+    category      String
+    inStock       Boolean                   @default(true)
+    stockQuantity Int                       @default(0)
+    fts           Unsupported("tsvector")?
+    storeId       String
+    createdAt     DateTime                  @default(now())
+    updatedAt     DateTime                  @updatedAt
 
     // Relations
     store      Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
     orderItems OrderItem[]
     rating     Rating[]
+
+    @@index([storeId])
+    @@index([category])
+    @@index([price])
+    @@index([createdAt])
+    @@index([inStock, stockQuantity])
+    @@index([storeId, category, inStock])
 }
 
 enum OrderStatus {
@@ -54,6 +62,7 @@ enum OrderStatus {
     PROCESSING
     SHIPPED
     DELIVERED
+    CANCELLED
 }
 
 enum PaymentMethod {
@@ -63,24 +72,39 @@ enum PaymentMethod {
 
 // Required for creating an Order: total, userId, storeId, addressId, isPaid, paymentMethod, isCouponUsed, coupon (JSON), orderItems (nested)
 model Order {
-    id            String        @id @default(cuid())
-    total         Float
-    status        OrderStatus   @default(ORDER_PLACED)
-    userId        String
-    storeId       String
-    addressId     String
-    isPaid        Boolean       @default(false)
-    paymentMethod PaymentMethod
-    createdAt     DateTime      @default(now())
-    updatedAt     DateTime      @updatedAt
-    isCouponUsed  Boolean       @default(false)
-    coupon        Json          @default("{}")
-    orderItems    OrderItem[]
+    id                 String        @id @default(cuid())
+    subtotal           Float         @default(0)
+    discountAmount     Float         @default(0)
+    shippingFee        Float         @default(0)
+    taxAmount          Float         @default(0)
+    total              Float
+    status             OrderStatus   @default(ORDER_PLACED)
+    userId             String
+    storeId            String
+    addressId          String
+    isPaid             Boolean       @default(false)
+    paymentMethod      PaymentMethod
+    paymentIntentId    String?
+    cancelledAt        DateTime?
+    cancelledBy        String?
+    cancellationReason String?
+    inventoryRestored  Boolean       @default(false)
+    refundId           String?
+    refundStatus       String?
+    createdAt          DateTime      @default(now())
+    updatedAt          DateTime      @updatedAt
+    isCouponUsed       Boolean       @default(false)
+    coupon             Json          @default("{}")
+    orderItems         OrderItem[]
 
     // Relations
     user    User    @relation("BuyerRelation", fields: [userId], references: [id])
     store   Store   @relation(fields: [storeId], references: [id])
     address Address @relation(fields: [addressId], references: [id])
+
+    @@index([userId, createdAt])
+    @@index([storeId, createdAt])
+    @@index([status])
 }
 
 // Required for creating an OrderItem: orderId, productId, quantity, price
@@ -173,5 +197,21 @@ model Store {
 model StripeEvent {
     id        String   @id
     createdAt DateTime @default(now())
+}
+
+// Audit log for sensitive seller, admin, and inventory actions
+model AuditLog {
+    id           String   @id @default(cuid())
+    actorId      String
+    actorRole    String
+    action       String
+    resourceType String
+    resourceId   String
+    details      Json     @default("{}")
+    createdAt    DateTime @default(now())
+
+    @@index([resourceType, resourceId])
+    @@index([actorId])
+    @@index([createdAt])
 }
 
