@@ -14,7 +14,7 @@ const ProductCard = ({ product }) => {
         ? Math.round(ratings.reduce((acc, curr) => acc + curr.rating, 0) / ratings.length)
         : 0;
 
-    const outOfStock = !product.inStock || (typeof product.stockQuantity === 'number' && product.stockQuantity <= 0);
+    const outOfStock = product.isPaused || !product.inStock || (typeof product.stockQuantity === 'number' && product.stockQuantity <= 0);
     const lowStock = !outOfStock && typeof product.stockQuantity === 'number' && product.stockQuantity <= 5;
 
     return (

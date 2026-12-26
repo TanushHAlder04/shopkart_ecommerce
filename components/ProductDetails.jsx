@@ -28,7 +28,7 @@ const ProductDetails = ({ product }) => {
     const averageRating = ratings.length > 0
         ? ratings.reduce((acc, item) => acc + item.rating, 0) / ratings.length
         : 0;
-    const isAvailable = product.inStock && (typeof product.stockQuantity !== 'number' || product.stockQuantity > 0);
+    const isAvailable = !product.isPaused && product.inStock && (typeof product.stockQuantity !== 'number' || product.stockQuantity > 0);
     
     return (
         <div className="flex max-lg:flex-col gap-12">

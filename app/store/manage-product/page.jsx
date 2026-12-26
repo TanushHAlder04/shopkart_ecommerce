@@ -53,7 +53,7 @@ export default function StoreManageProducts() {
             setProducts((prev) =>
                 prev.map((product) =>
                     product.id === productId
-                        ? data.product || { ...product, inStock: !product.inStock }
+                        ? data.product || { ...product, isPaused: !product.isPaused }
                         : product
                 )
             )
@@ -183,13 +183,16 @@ export default function StoreManageProducts() {
                                         className="sr-only peer"
                                         onChange={() =>
                                             toast.promise(toggleStock(product.id), {
-                                                loading: "Updating stock...",
+                                                loading: "Updating availability...",
                                             })
                                         }
-                                        checked={product.inStock}
+                                        checked={!product.isPaused}
                                     />
                                     <div className="w-9 h-5 bg-slate-300 rounded-full peer peer-checked:bg-green-600 transition-colors duration-200"></div>
                                     <span className="dot absolute left-1 top-1 w-3 h-3 bg-white rounded-full transition-transform duration-200 ease-in-out peer-checked:translate-x-4"></span>
+                                    <span className="text-xs text-slate-500 ml-1">
+                                        {product.isPaused ? "Paused" : product.inStock ? "Live" : "No stock"}
+                                    </span>
                                 </label>
                             </td>
                             <td className="px-4 py-3">

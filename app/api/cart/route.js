@@ -28,6 +28,7 @@ export async function POST(request) {
                     id: true,
                     name: true,
                     inStock: true,
+                    isPaused: true,
                     stockQuantity: true,
                     store: { select: { isActive: true } },
                 },
@@ -46,7 +47,7 @@ export async function POST(request) {
                         400
                     );
                 }
-                if (!product.store?.isActive || !product.inStock) {
+                if (!product.store?.isActive || product.isPaused || !product.inStock || product.stockQuantity <= 0) {
                     return apiError(
                         ERROR_CODES.CONFLICT,
                         `Product ${product.name} is currently unavailable`,

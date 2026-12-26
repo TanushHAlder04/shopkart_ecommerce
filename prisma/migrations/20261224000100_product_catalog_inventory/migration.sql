@@ -3,11 +3,6 @@
 ALTER TABLE "Product"
   ADD COLUMN IF NOT EXISTS "stockQuantity" INTEGER NOT NULL DEFAULT 0;
 
--- Backfill existing in-stock products with a starter quantity of 10 so active listings remain purchasable
-UPDATE "Product"
-SET "stockQuantity" = 10
-WHERE "inStock" = true AND "stockQuantity" = 0;
-
 DO $$
 BEGIN
   IF NOT EXISTS (

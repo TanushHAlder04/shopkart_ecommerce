@@ -14,10 +14,15 @@ export async function GET(request) {
 
         const username = rawUsername.trim().toLowerCase();
 
-        //Get Store info and inStock product with ratings
+        //Get Store info and available (inStock, not paused) products with ratings
         const store = await prisma.store.findUnique({
             where: { username, isActive: true },
-            include: { Product: { include: { rating: true } } }
+            include: {
+                Product: {
+                    where: { isPaused: false, inStock: true, stockQuantity: { gt: 0 } },
+                    include: { rating: true },
+                },
+            },
         })
 
         if (!store) {

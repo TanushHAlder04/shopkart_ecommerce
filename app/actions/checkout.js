@@ -92,6 +92,30 @@ export async function placeOrderAction(formData) {
             }
         }
 
+        // Pre-check product availability before reserving in Redis so paused/out-of-stock items are never reserved
+        if (prisma.product?.findMany) {
+            const precheckProducts = await prisma.product.findMany({
+                where: { id: { in: items.map((i) => i.id) } },
+                select: { id: true, name: true, isPaused: true, inStock: true, stockQuantity: true },
+            });
+            const byId = new Map(precheckProducts.map((p) => [p.id, p]));
+            for (const item of items) {
+                const p = byId.get(item.id);
+                if (!p) {
+                    return { success: false, error: `Product ${item.id} is not available` };
+                }
+                if (p.isPaused) {
+                    return { success: false, error: `Product ${p.name} is currently paused by the seller` };
+                }
+                if (!p.inStock || p.stockQuantity < item.quantity) {
+                    return {
+                        success: false,
+                        error: `Insufficient stock for ${p.name}. Only ${p.stockQuantity} left`,
+                    };
+                }
+            }
+        }
+
         // Step 1: Attempt atomic reservation in Redis (Lua script).
         // If Redis is unavailable or fails, fall back cleanly to PostgreSQL.
         for (const item of items) {
@@ -118,17 +142,23 @@ export async function placeOrderAction(formData) {
 
                 for (const item of items) {
                     const lockedProducts = await tx.$queryRaw`
-                        SELECT "id", "name", "price", "inStock", "stockQuantity", "storeId"
+                        SELECT "id", "name", "price", "inStock", "isPaused", "stockQuantity", "storeId"
                         FROM "Product"
                         WHERE "id" = ${item.id}
                         FOR UPDATE
                     `;
                     const product = lockedProducts[0];
 
-                    if (!product || !product.inStock) {
-                        throw new Error(
-                            `Product ${product ? product.name : item.id} is out of stock`
-                        );
+                    if (!product) {
+                        throw new Error(`Product ${item.id} is not available`);
+                    }
+
+                    if (product.isPaused) {
+                        throw new Error(`Product ${product.name} is currently paused by the seller`);
+                    }
+
+                    if (!product.inStock || product.stockQuantity <= 0) {
+                        throw new Error(`Product ${product.name} is out of stock`);
                     }
 
                     if (product.stockQuantity < item.quantity) {

@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@clerk/nextjs';
 import { useDispatch } from 'react-redux';
 import { addRating } from '@/lib/features/rating/ratingSlice';
+import { extractApiError } from '@/lib/apiResponse';
 import axios from 'axios';
 
 const RatingModal = ({ ratingModal, setRatingModal }) => {
@@ -18,7 +19,7 @@ const RatingModal = ({ ratingModal, setRatingModal }) => {
     const [review, setReview] = useState('');
 
     const handleSubmit = async () => {
-        if (rating < 0 || rating > 5) {
+        if (rating < 1 || rating > 5) {
             return toast('Please select a rating');
         }
         if (review.length < 5) {
@@ -30,11 +31,12 @@ const RatingModal = ({ ratingModal, setRatingModal }) => {
             const {data} = await axios.post('/api/rating',{productId: ratingModal.productId, orderId: ratingModal.orderId , rating , review},{
                 headers :{Authorization :`Bearer ${token}`}
             })
-            dispatch(addRating(data.rating))
-            toast.success(data.message)
+            const payload = data?.data || data
+            dispatch(addRating(payload.rating))
+            toast.success(payload.message || "Rating added successfully")
             setRatingModal(null);
         } catch (error) {
-            toast.error(error?.response?.data?.error || error.message)
+            toast.error(extractApiError(error, "Failed to submit rating"))
         }
     
     }

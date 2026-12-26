@@ -338,13 +338,21 @@ describe("Product APIs: Pagination, CRUD Ownership & Stock Toggle", () => {
         expect(mockPrisma.product.delete).not.toHaveBeenCalled();
     });
 
-    it("POST /api/store/stock-toggle rejects enabling stock when stockQuantity is 0", async () => {
+    it("POST /api/store/stock-toggle toggles isPaused without mutating inStock when stockQuantity is 0", async () => {
         mockAuth.mockResolvedValue({ userId: "seller_1" });
         mockAuthSeller.mockResolvedValue("store_1");
         mockPrisma.product.findFirst.mockResolvedValue({
             id: "prod_1",
             storeId: "store_1",
             inStock: false,
+            isPaused: true,
+            stockQuantity: 0,
+        });
+        mockPrisma.product.update.mockResolvedValue({
+            id: "prod_1",
+            storeId: "store_1",
+            inStock: false,
+            isPaused: false,
             stockQuantity: 0,
         });
 
@@ -354,7 +362,13 @@ describe("Product APIs: Pagination, CRUD Ownership & Stock Toggle", () => {
             body: JSON.stringify({ productId: "prod_1" }),
         });
         const res = await toggleStock(req);
-        expect(res.status).toBe(400);
-        expect(mockPrisma.product.update).not.toHaveBeenCalled();
+        expect(res.status).toBe(200);
+        expect(mockPrisma.product.update).toHaveBeenCalledWith({
+            where: { id: "prod_1" },
+            data: { isPaused: false },
+        });
+        const body = await res.json();
+        expect(body.product.inStock).toBe(false);
+        expect(body.product.isPaused).toBe(false);
     });
 });

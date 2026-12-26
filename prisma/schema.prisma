@@ -38,6 +38,7 @@ model Product {
     images        String[]
     category      String
     inStock       Boolean                   @default(true)
+    isPaused      Boolean                   @default(false)
     stockQuantity Int                       @default(0)
     fts           Unsupported("tsvector")?
     storeId       String
@@ -54,6 +55,7 @@ model Product {
     @@index([price])
     @@index([createdAt])
     @@index([inStock, stockQuantity])
+    @@index([inStock, isPaused, stockQuantity])
     @@index([storeId, category, inStock])
 }
 

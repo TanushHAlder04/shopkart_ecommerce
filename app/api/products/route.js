@@ -65,6 +65,7 @@ export async function GET(request) {
         if (search || sort === "rating") {
             const conditions = [
                 Prisma.sql`p."inStock" = true`,
+                Prisma.sql`p."isPaused" = false`,
                 Prisma.sql`p."stockQuantity" > 0`,
                 Prisma.sql`s."isActive" = true`,
             ];
@@ -136,6 +137,7 @@ export async function GET(request) {
         } else {
             const where = {
                 inStock: true,
+                isPaused: false,
                 stockQuantity: { gt: 0 },
                 store: { isActive: true },
                 ...(storeId ? { storeId } : {}),

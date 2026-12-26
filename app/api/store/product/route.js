@@ -178,7 +178,7 @@ export async function PATCH(request) {
         if (contentType.includes("multipart/form-data")) {
             const formData = await request.formData();
             productId = formData.get("productId") || formData.get("id");
-            for (const key of ["name", "description", "mrp", "price", "category", "stockQuantity", "inStock"]) {
+            for (const key of ["name", "description", "mrp", "price", "category", "stockQuantity", "isPaused"]) {
                 const value = formData.get(key);
                 if (value !== null) rawInput[key] = value;
             }
@@ -232,18 +232,14 @@ export async function PATCH(request) {
             );
         }
 
-        // Sync inStock with stockQuantity when stockQuantity changes
+        // Keep inStock derived strictly from stockQuantity > 0.
+        // Never automatically unpause a seller-paused product when stock is replenished.
         if (updateData.stockQuantity !== undefined) {
-            if (updateData.stockQuantity === 0) {
-                updateData.inStock = false;
-            } else if (updateData.inStock === undefined && existingProduct.stockQuantity === 0) {
-                updateData.inStock = true;
-            }
-        } else if (updateData.inStock === true && existingProduct.stockQuantity <= 0) {
-            return NextResponse.json(
-                { error: "Cannot mark product in stock when stock quantity is 0" },
-                { status: 400 }
-            );
+            updateData.inStock = updateData.stockQuantity > 0;
+        }
+        delete updateData.inStock; // Only derive when stockQuantity is provided below
+        if (validation.data.stockQuantity !== undefined) {
+            updateData.inStock = validation.data.stockQuantity > 0;
         }
 
         // Handle images (retain + upload new)
