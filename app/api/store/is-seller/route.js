@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { syncConnectedAccountFromStripe } from "@/lib/stripeConnect"
 import authSeller from "@/middlewares/authSeller"
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from "next/server"
@@ -17,9 +18,14 @@ export async function GET(request){
             return NextResponse.json({error: 'not authorized'},{status:401})
         }
 
-        const storeInfo = await prisma.store.findUnique({
+        const rawStoreInfo = await prisma.store.findUnique({
             where: {userId}
         })
+
+        // Safe, throttled Stripe API fallback when status is still pending
+        const storeInfo = rawStoreInfo
+            ? await syncConnectedAccountFromStripe(rawStoreInfo)
+            : null
 
         return NextResponse.json({isSeller ,storeInfo})
 

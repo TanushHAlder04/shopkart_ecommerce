@@ -4,14 +4,19 @@ import { prisma } from "@/lib/prisma";
 import { restoreStockInRedis } from "@/lib/inventory";
 import { invalidateProductCache } from "@/lib/productCache";
 import { recordAuditLog } from "@/lib/audit";
+import { applyAccountUpdatedEvent, constructDualStripeEvent } from "@/lib/stripeConnect";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 export async function POST(request) {
     try {
+        // Read raw body exactly once and verify against platform secret first, then Connect secret
         const body = await request.text();
         const sig = request.headers.get("stripe-signature");
-        const event = stripe.webhooks.constructEvent(body, sig, process.env.STRIPE_WEBHOOK_SECRET);
+        const { event, verifiedWith, error: verifyError } = constructDualStripeEvent(stripe, body, sig);
+        if (verifyError || !event) {
+            return NextResponse.json({ error: verifyError || "Invalid webhook signature" }, { status: 400 });
+        }
 
         // Idempotency check: Ignore duplicate webhook deliveries
         const existingEvent = await prisma.stripeEvent.findUnique({
@@ -201,32 +206,40 @@ export async function POST(request) {
             }
 
             case "account.updated": {
-                const account = event.data.object;
-                const nextStatus =
-                    account?.charges_enabled && account?.details_submitted
-                        ? "active"
-                        : "pending";
-
+                let syncResult = null;
                 await prisma.$transaction(async (tx) => {
                     await tx.stripeEvent.create({ data: { id: event.id } });
-                    if (account?.id) {
-                        await tx.store.updateMany({
-                            where: { stripeAccountId: account.id },
-                            data: { stripeAccountStatus: nextStatus },
-                        });
-                    }
+                    syncResult = await applyAccountUpdatedEvent(event, tx);
                 });
+
+                if (syncResult?.updated) {
+                    await recordAuditLog({
+                        actorId: verifiedWith === "connect" ? "stripe_connect_webhook" : "stripe_webhook",
+                        actorRole: "system",
+                        action: "STORE_STRIPE_STATUS_SYNCED",
+                        resourceType: "Store",
+                        resourceId: syncResult.storeId,
+                        details: {
+                            previousStatus: syncResult.previousStatus,
+                            newStatus: syncResult.status,
+                            source: verifiedWith === "connect" ? "connect_webhook" : "platform_webhook",
+                            hasEventAccount: Boolean(event.account),
+                        },
+                    });
+                }
                 break;
             }
 
             default:
+                // Record unsupported event IDs safely to avoid redundant retries
+                await prisma.stripeEvent.create({ data: { id: event.id } }).catch(() => {});
                 console.log('Unhandled event type:', event.type);
                 break;
         }
 
         return NextResponse.json({ received: true });
     } catch (error) {
-        console.error("Webhook processing error:", error);
-        return NextResponse.json({ error: error.message }, { status: 400 });
+        console.error("Webhook processing error:", error?.message || "Unexpected webhook error");
+        return NextResponse.json({ error: "Webhook processing failed" }, { status: 400 });
     }
 }

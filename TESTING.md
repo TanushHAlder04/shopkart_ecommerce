@@ -30,8 +30,8 @@ Follow these exact numbered steps to verify critical business logic, security gu
 2. Observe the seller dashboard displays the banner: `"Connect your Stripe Account to start receiving payouts"`.
 3. Click **Connect Stripe**. Verify you are redirected to Stripe's hosted Express onboarding page (`connect.stripe.com`).
 4. In Stripe Test Mode, complete onboarding using test credentials (use Stripe test phone `000-000-0000`, test SMS code `000-000`, and test routing/account numbers).
-5. Upon redirect back to `/store` (once Stripe delivers the `account.updated` webhook with `charges_enabled && details_submitted`), verify:
-   - The store's `stripeAccountStatus` is `active`.
+5. Upon redirect back to `/store` (via the `account.updated` webhook signed with `STRIPE_CONNECT_WEBHOOK_SECRET` or the throttled `GET /api/store/is-seller` API fallback), verify:
+   - The store's `stripeAccountStatus` is `active` (requires `charges_enabled`, `payouts_enabled`, `details_submitted`, empty `currently_due`, and no `disabled_reason`).
    - The **Add Product** tab is now fully enabled.
 
 ### Flow C: Single-Store Checkout (Stripe Payment & Idempotent Webhook)
@@ -91,7 +91,8 @@ Follow these exact numbered steps to verify critical business logic, security gu
 | **Rate Limiter Fail-Closed** | `__tests__/rateLimit.test.js` | Fail-closed `{ success: false }` on Redis outages | Yes |
 | **Webhook Idempotency** | `__tests__/webhook.test.js` | Duplicate webhook event skipping & Connect transfer math | Yes |
 | **RBAC & Ownership Integration** | `__tests__/authRbac.integration.test.js` | Shopper vs Admin, Vendor A vs B isolation, Customer A vs B cancel, non-seller `403` | Yes (mocked Prisma) |
-| **Payments & Webhooks Integration** | `__tests__/paymentsWebhooks.integration.test.js` | Invalid signatures (`400`), expiry stock restore, `payment_intent.succeeded` skip, coupon limits, multi-vendor checkout | Yes (mocked Prisma/Stripe) |
+| **Stripe Connect Sync** | `__tests__/stripeConnectSync.test.js` | Status mapping (`unlinked`/`pending`/`active`/`restricted`), Connect webhook signature & idempotency, throttled API fallback & failure resilience | Yes (mocked Stripe/Redis) |
+| **Payments & Webhooks Integration** | `__tests__/paymentsWebhooks.integration.test.js` | Dual-secret signature verification, invalid signatures (`400`), `account.updated`, expiry stock restore, `payment_intent.succeeded` skip, coupon limits, multi-vendor checkout | Yes (mocked Prisma/Stripe) |
 | **Real Concurrency & DB Integrity** | `__tests__/concurrency.integration.test.js` | 10 simultaneous checkouts (`stockQuantity = 1`) via Redis Lua + Postgres `FOR UPDATE`, `CHECK >= 0`, tx rollback | **Skipped by default** (requires `RUN_INTEGRATION_TESTS=true`, test Postgres, **and** reachable Redis via `redis.ping()`) |
 | **Playwright E2E — Checkout/Vendor** | `e2e/checkout.spec.js` | Checkout UI flow, Stripe Connect onboarding banner, disabled publish when pending | Local / Staging (mocked APIs) |
 | **Playwright E2E — Shopper** | `e2e/shopper.spec.js` | `/shop` catalog, category filter, sort (`expect.poll`), pagination, out-of-stock badge | Local / Staging (mocked APIs) |

@@ -171,7 +171,8 @@ erDiagram
 
 | Method | Endpoint | Description | Access | Rate Limit |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/stripe` | Stripe Webhook handler (`checkout.session.completed`, `account.updated`, failure/expiry) | Stripe Signature | Public |
+| `POST` | `/api/stripe` | Dual-secret Stripe Webhook (`STRIPE_WEBHOOK_SECRET` & `STRIPE_CONNECT_WEBHOOK_SECRET`) | Stripe Signature | Public |
+| `POST` | `/api/stripe/connect` | Optional dedicated Stripe Connect webhook (`account.updated`) | Connect Signature | Public |
 | `GET` | `/api/inngest` | Inngest event webhook endpoint (`GET` / `POST` / `PUT`) | Inngest Signing Key | Public |
 | `GET` | `/api/admin/is-admin` | Check whether the current user has `publicMetadata.role === "admin"` | Admin | Admin-only |
 | `GET` | `/api/admin/stores` | List all stores for moderation | Admin | Admin-only |
@@ -291,6 +292,7 @@ IMAGEKIT_URL_ENDPOINT="https://ik.imagekit.io/your_imagekit_id"
 # ------------------------------------------------------------------------------
 STRIPE_SECRET_KEY="sk_test_..."
 STRIPE_WEBHOOK_SECRET="whsec_..."
+STRIPE_CONNECT_WEBHOOK_SECRET="whsec_..."
 
 # ------------------------------------------------------------------------------
 # 8. UPSTASH REDIS (RATE LIMITING & CACHING)
@@ -339,6 +341,7 @@ shopkart_ecommerce/
 │   ├── paymentsWebhooks.integration.test.js # Signatures, expiry restore, multi-vendor
 │   ├── rateLimit.test.js               # Sliding-window fail-closed rate limit tests
 │   ├── security.test.js                # Auth guards, publicMetadata, address CRUD tests
+│   ├── stripeConnectSync.test.js       # Connect status map, webhook & API fallback tests
 │   ├── unitBusinessLogic.test.js       # Zod schemas, refunds, cartSlice, authSeller
 │   └── webhook.test.js                 # Stripe webhook idempotency & payout tests
 ├── app/                        # Next.js 15 App Router

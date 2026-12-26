@@ -48,11 +48,15 @@ The checkout lifecycle is engineered for atomic consistency, zero double-payouts
                                          v
 +-----------------------------------------------------------------------------------+
 | 5. Webhook Ingestion & Idempotency (app/api/stripe/route.js)                      |
-|    - Validates signature with `stripe.webhooks.constructEvent`                    |
+|    - Verifies raw body with `constructDualStripeEvent` (`lib/stripeConnect.js`):  |
+|      tries `STRIPE_WEBHOOK_SECRET` first, then `STRIPE_CONNECT_WEBHOOK_SECRET`    |
 |    - Checks `prisma.stripeEvent.findUnique({ where: { id: event.id } })` first    |
 |    - Filters on `checkout.session.completed` (ignores payment_intent.succeeded)   |
-|    - Also handles `account.updated` to set `stripeAccountStatus` (`active` when   |
-|      `charges_enabled && details_submitted`, else `pending`) idempotently         |
+|    - Handles `account.updated` via `mapStripeAccountStatus` (`active` requires    |
+|      `charges_enabled && payouts_enabled && details_submitted`, no `currently_due`|
+|      and no `disabled_reason`; otherwise `pending` or `restricted`)               |
+|    - Throttled API fallback (`syncConnectedAccountFromStripe`, 60s Redis TTL) in  |
+|      `GET /api/store/is-seller` refreshes `pending` accounts on Stripe delays     |
 |    - Atomic Transaction:                                                          |
 |      * Inserts `stripeEvent.create` and updates orders `isPaid: true` atomically  |
 |      * Clears user's cart `{ cart: {} }` in database                              |

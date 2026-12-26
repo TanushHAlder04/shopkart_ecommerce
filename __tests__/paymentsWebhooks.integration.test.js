@@ -174,7 +174,7 @@ describe("Stripe Webhook Failure, Signature & Idempotency Tests", () => {
         expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
 
-    it("activates Store.stripeAccountStatus on account.updated when charges_enabled & details_submitted", async () => {
+    it("activates Store.stripeAccountStatus on account.updated when charges_enabled, payouts_enabled & details_submitted", async () => {
         mockConstructEvent.mockReturnValue({
             id: "evt_acct_active_1",
             type: "account.updated",
@@ -182,18 +182,25 @@ describe("Stripe Webhook Failure, Signature & Idempotency Tests", () => {
                 object: {
                     id: "acct_vendor_1",
                     charges_enabled: true,
+                    payouts_enabled: true,
                     details_submitted: true,
+                    requirements: { currently_due: [], disabled_reason: null },
                 },
             },
         });
         mockPrisma.stripeEvent.findUnique.mockResolvedValue(null);
 
-        const txStoreUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+        const txStoreFindFirst = vi.fn().mockResolvedValue({
+            id: "store_1",
+            stripeAccountId: "acct_vendor_1",
+            stripeAccountStatus: "pending",
+        });
+        const txStoreUpdate = vi.fn().mockResolvedValue({});
         const txStripeEventCreate = vi.fn().mockResolvedValue({});
         mockPrisma.$transaction.mockImplementation(async (cb) => {
             return cb({
                 stripeEvent: { create: txStripeEventCreate },
-                store: { updateMany: txStoreUpdateMany },
+                store: { findFirst: txStoreFindFirst, update: txStoreUpdate },
             });
         });
 
@@ -206,8 +213,8 @@ describe("Stripe Webhook Failure, Signature & Idempotency Tests", () => {
         );
         expect(res.status).toBe(200);
         expect(txStripeEventCreate).toHaveBeenCalledWith({ data: { id: "evt_acct_active_1" } });
-        expect(txStoreUpdateMany).toHaveBeenCalledWith({
-            where: { stripeAccountId: "acct_vendor_1" },
+        expect(txStoreUpdate).toHaveBeenCalledWith({
+            where: { id: "store_1" },
             data: { stripeAccountStatus: "active" },
         });
     });
@@ -220,17 +227,24 @@ describe("Stripe Webhook Failure, Signature & Idempotency Tests", () => {
                 object: {
                     id: "acct_vendor_2",
                     charges_enabled: false,
+                    payouts_enabled: false,
                     details_submitted: true,
+                    requirements: { currently_due: ["external_account"], disabled_reason: null },
                 },
             },
         });
         mockPrisma.stripeEvent.findUnique.mockResolvedValue(null);
 
-        const txStoreUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+        const txStoreFindFirst = vi.fn().mockResolvedValue({
+            id: "store_2",
+            stripeAccountId: "acct_vendor_2",
+            stripeAccountStatus: "active",
+        });
+        const txStoreUpdate = vi.fn().mockResolvedValue({});
         mockPrisma.$transaction.mockImplementation(async (cb) => {
             return cb({
                 stripeEvent: { create: vi.fn().mockResolvedValue({}) },
-                store: { updateMany: txStoreUpdateMany },
+                store: { findFirst: txStoreFindFirst, update: txStoreUpdate },
             });
         });
 
@@ -242,10 +256,83 @@ describe("Stripe Webhook Failure, Signature & Idempotency Tests", () => {
             })
         );
         expect(res.status).toBe(200);
-        expect(txStoreUpdateMany).toHaveBeenCalledWith({
-            where: { stripeAccountId: "acct_vendor_2" },
+        expect(txStoreUpdate).toHaveBeenCalledWith({
+            where: { id: "store_2" },
             data: { stripeAccountStatus: "pending" },
         });
+    });
+
+    it("verifies account.updated signed with STRIPE_CONNECT_WEBHOOK_SECRET when platform secret fails", async () => {
+        process.env.STRIPE_WEBHOOK_SECRET = "whsec_platform";
+        process.env.STRIPE_CONNECT_WEBHOOK_SECRET = "whsec_connect";
+
+        mockConstructEvent.mockImplementation((body, sig, secret) => {
+            if (secret === "whsec_connect") {
+                return {
+                    id: "evt_dual_connect_1",
+                    type: "account.updated",
+                    account: "acct_vendor_dual",
+                    data: {
+                        object: {
+                            id: "acct_vendor_dual",
+                            charges_enabled: true,
+                            payouts_enabled: true,
+                            details_submitted: true,
+                            requirements: { currently_due: [], disabled_reason: null },
+                        },
+                    },
+                };
+            }
+            throw new Error("Signature mismatch");
+        });
+        mockPrisma.stripeEvent.findUnique.mockResolvedValue(null);
+
+        const txStoreUpdate = vi.fn().mockResolvedValue({});
+        mockPrisma.$transaction.mockImplementation(async (cb) =>
+            cb({
+                stripeEvent: { create: vi.fn().mockResolvedValue({}) },
+                store: {
+                    findFirst: vi.fn().mockResolvedValue({
+                        id: "store_dual",
+                        stripeAccountId: "acct_vendor_dual",
+                        stripeAccountStatus: "pending",
+                    }),
+                    update: txStoreUpdate,
+                },
+            })
+        );
+
+        const res = await stripeWebhook(
+            new Request("http://localhost:3000/api/stripe", {
+                method: "POST",
+                headers: { "stripe-signature": "connect_sig" },
+                body: "{}",
+            })
+        );
+        expect(res.status).toBe(200);
+        expect(mockConstructEvent).toHaveBeenCalledTimes(2);
+        expect(txStoreUpdate).toHaveBeenCalledWith({
+            where: { id: "store_dual" },
+            data: { stripeAccountStatus: "active" },
+        });
+    });
+
+    it("rejects with 400 when neither platform nor connect signing secret verifies", async () => {
+        process.env.STRIPE_WEBHOOK_SECRET = "whsec_platform";
+        process.env.STRIPE_CONNECT_WEBHOOK_SECRET = "whsec_connect";
+        mockConstructEvent.mockImplementation(() => {
+            throw new Error("No matching signature");
+        });
+
+        const res = await stripeWebhook(
+            new Request("http://localhost:3000/api/stripe", {
+                method: "POST",
+                headers: { "stripe-signature": "forged_sig" },
+                body: "{}",
+            })
+        );
+        expect(res.status).toBe(400);
+        expect(mockConstructEvent).toHaveBeenCalledTimes(2);
     });
 });
 
