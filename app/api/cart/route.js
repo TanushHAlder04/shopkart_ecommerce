@@ -42,7 +42,7 @@ export async function POST(request) {
 
                 if (!product) {
                     return apiError(
-                        ERROR_CODES.BAD_REQUEST || ERROR_CODES.VALIDATION_ERROR,
+                        ERROR_CODES.VALIDATION_ERROR,
                         `Product ${productId} does not exist`,
                         400
                     );

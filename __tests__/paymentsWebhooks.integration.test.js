@@ -173,6 +173,80 @@ describe("Stripe Webhook Failure, Signature & Idempotency Tests", () => {
         expect(res.status).toBe(200);
         expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
+
+    it("activates Store.stripeAccountStatus on account.updated when charges_enabled & details_submitted", async () => {
+        mockConstructEvent.mockReturnValue({
+            id: "evt_acct_active_1",
+            type: "account.updated",
+            data: {
+                object: {
+                    id: "acct_vendor_1",
+                    charges_enabled: true,
+                    details_submitted: true,
+                },
+            },
+        });
+        mockPrisma.stripeEvent.findUnique.mockResolvedValue(null);
+
+        const txStoreUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+        const txStripeEventCreate = vi.fn().mockResolvedValue({});
+        mockPrisma.$transaction.mockImplementation(async (cb) => {
+            return cb({
+                stripeEvent: { create: txStripeEventCreate },
+                store: { updateMany: txStoreUpdateMany },
+            });
+        });
+
+        const res = await stripeWebhook(
+            new Request("http://localhost:3000/api/stripe", {
+                method: "POST",
+                headers: { "stripe-signature": "valid_sig" },
+                body: "{}",
+            })
+        );
+        expect(res.status).toBe(200);
+        expect(txStripeEventCreate).toHaveBeenCalledWith({ data: { id: "evt_acct_active_1" } });
+        expect(txStoreUpdateMany).toHaveBeenCalledWith({
+            where: { stripeAccountId: "acct_vendor_1" },
+            data: { stripeAccountStatus: "active" },
+        });
+    });
+
+    it("keeps Store.stripeAccountStatus pending on account.updated when onboarding incomplete", async () => {
+        mockConstructEvent.mockReturnValue({
+            id: "evt_acct_pending_1",
+            type: "account.updated",
+            data: {
+                object: {
+                    id: "acct_vendor_2",
+                    charges_enabled: false,
+                    details_submitted: true,
+                },
+            },
+        });
+        mockPrisma.stripeEvent.findUnique.mockResolvedValue(null);
+
+        const txStoreUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+        mockPrisma.$transaction.mockImplementation(async (cb) => {
+            return cb({
+                stripeEvent: { create: vi.fn().mockResolvedValue({}) },
+                store: { updateMany: txStoreUpdateMany },
+            });
+        });
+
+        const res = await stripeWebhook(
+            new Request("http://localhost:3000/api/stripe", {
+                method: "POST",
+                headers: { "stripe-signature": "valid_sig" },
+                body: "{}",
+            })
+        );
+        expect(res.status).toBe(200);
+        expect(txStoreUpdateMany).toHaveBeenCalledWith({
+            where: { stripeAccountId: "acct_vendor_2" },
+            data: { stripeAccountStatus: "pending" },
+        });
+    });
 });
 
 describe("Coupon API Validation & Rate Limiting", () => {

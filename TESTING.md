@@ -30,7 +30,7 @@ Follow these exact numbered steps to verify critical business logic, security gu
 2. Observe the seller dashboard displays the banner: `"Connect your Stripe Account to start receiving payouts"`.
 3. Click **Connect Stripe**. Verify you are redirected to Stripe's hosted Express onboarding page (`connect.stripe.com`).
 4. In Stripe Test Mode, complete onboarding using test credentials (use Stripe test phone `000-000-0000`, test SMS code `000-000`, and test routing/account numbers).
-5. Upon redirect back to `/store`, verify:
+5. Upon redirect back to `/store` (once Stripe delivers the `account.updated` webhook with `charges_enabled && details_submitted`), verify:
    - The store's `stripeAccountStatus` is `active`.
    - The **Add Product** tab is now fully enabled.
 
@@ -57,7 +57,7 @@ Follow these exact numbered steps to verify critical business logic, security gu
 ### Flow D: Multi-Store Checkout (Split Connect Transfers)
 1. Add 1 item from Store A ($30.00) and 1 item from Store B ($40.00) to the cart.
 2. Complete checkout via Stripe payment.
-3. Observe the database creates two distinct `Order` records linked to Store A and Store B.
+3. Observe the database creates two distinct `Order` records linked to Store A and Store B (`$5` shipping is charged once on the first store order for non-Plus users, `$0` on subsequent stores; Plus members pay `$0` shipping).
 4. Verify Stripe Connect transfers:
    - Transfer 1: $27.00 sent to Store A's Stripe account.
    - Transfer 2: $36.00 sent to Store B's Stripe account.
@@ -92,7 +92,7 @@ Follow these exact numbered steps to verify critical business logic, security gu
 | **Webhook Idempotency** | `__tests__/webhook.test.js` | Duplicate webhook event skipping & Connect transfer math | Yes |
 | **RBAC & Ownership Integration** | `__tests__/authRbac.integration.test.js` | Shopper vs Admin, Vendor A vs B isolation, Customer A vs B cancel, non-seller `403` | Yes (mocked Prisma) |
 | **Payments & Webhooks Integration** | `__tests__/paymentsWebhooks.integration.test.js` | Invalid signatures (`400`), expiry stock restore, `payment_intent.succeeded` skip, coupon limits, multi-vendor checkout | Yes (mocked Prisma/Stripe) |
-| **Real Concurrency & DB Integrity** | `__tests__/concurrency.integration.test.js` | 10 simultaneous checkouts (`stockQuantity = 1`) via Redis Lua + Postgres `FOR UPDATE`, `CHECK >= 0`, tx rollback | **Skipped by default** (requires `RUN_INTEGRATION_TESTS=true`, test Postgres & Redis) |
+| **Real Concurrency & DB Integrity** | `__tests__/concurrency.integration.test.js` | 10 simultaneous checkouts (`stockQuantity = 1`) via Redis Lua + Postgres `FOR UPDATE`, `CHECK >= 0`, tx rollback | **Skipped by default** (requires `RUN_INTEGRATION_TESTS=true`, test Postgres, **and** reachable Redis via `redis.ping()`) |
 | **Playwright E2E — Checkout/Vendor** | `e2e/checkout.spec.js` | Checkout UI flow, Stripe Connect onboarding banner, disabled publish when pending | Local / Staging (mocked APIs) |
 | **Playwright E2E — Shopper** | `e2e/shopper.spec.js` | `/shop` catalog, category filter, sort (`expect.poll`), pagination, out-of-stock badge | Local / Staging (mocked APIs) |
 | **Playwright E2E — Vendor Orders** | `e2e/vendor-admin.spec.js` | `/store/orders` valid next statuses & disabled terminal orders | Local / Staging (mocked APIs) |

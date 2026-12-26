@@ -200,6 +200,25 @@ export async function POST(request) {
                 break;
             }
 
+            case "account.updated": {
+                const account = event.data.object;
+                const nextStatus =
+                    account?.charges_enabled && account?.details_submitted
+                        ? "active"
+                        : "pending";
+
+                await prisma.$transaction(async (tx) => {
+                    await tx.stripeEvent.create({ data: { id: event.id } });
+                    if (account?.id) {
+                        await tx.store.updateMany({
+                            where: { stripeAccountId: account.id },
+                            data: { stripeAccountStatus: nextStatus },
+                        });
+                    }
+                });
+                break;
+            }
+
             default:
                 console.log('Unhandled event type:', event.type);
                 break;

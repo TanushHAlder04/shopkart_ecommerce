@@ -1,5 +1,6 @@
 import imagekit, { toFile } from "@/configs/imagekit";
 import { prisma } from "@/lib/prisma";
+import { validateImageFiles } from "@/lib/productValidation";
 import { clerkClient, auth } from '@clerk/nextjs/server';
 import { NextResponse } from "next/server";
 import { storeCreateLimiter, checkRateLimit } from "@/middlewares/rateLimit";
@@ -45,7 +46,12 @@ export async function POST(request) {
         const image = formData.get("image")
 
         if(!name || !username || !description || !email || !contact || !address || !image){
-            return NextResponse.json({error: "Missing store info"},{status:404})
+            return NextResponse.json({error: "Missing store info"},{status:400})
+        }
+
+        const imageCheck = validateImageFiles([image]);
+        if (!imageCheck.valid) {
+            return NextResponse.json({ error: imageCheck.error }, { status: 400 });
         }
 
         //check is user have already registerd a store
@@ -64,7 +70,7 @@ export async function POST(request) {
         })
 
         if(isUsernameTaken){
-            return NextResponse.json({error: "username already taken"},{status: 404})
+            return NextResponse.json({error: "username already taken"},{status: 409})
         }
 
         //image upload to imagekit
@@ -90,7 +96,7 @@ export async function POST(request) {
 
         
 
-        const newStore = await prisma.store.create({
+        await prisma.store.create({
             data:{
                 userId,
                 name,
@@ -103,17 +109,11 @@ export async function POST(request) {
             }
         })
 
-        //link store to user
-        await prisma.user.update({
-            where : {id: userId},
-            data: {store: {connect: {id: newStore.id}}}
-        })
-
         return NextResponse.json({message: "applied, waiting for approval"})
 
         }catch (error){
             console.error(error);
-            return NextResponse.json({error: error.code || error.message},{status:404})
+            return NextResponse.json({error: error.code || error.message},{status:500})
  }  
 }
 

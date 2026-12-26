@@ -52,7 +52,7 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 - **Auto-Restoration**: Background listeners on `checkout.session.expired` and `payment_intent.payment_failed` release reserved stock and cancel stale draft orders.
 
 ### 4. Distributed Sliding-Window Rate Limiting (Upstash Redis)
-- Protects critical write endpoints using `@upstash/ratelimit` with `Ratelimit.slidingWindow()`, partitioned by Clerk `userId` and client IP:
+- Protects critical write endpoints using `@upstash/ratelimit` with `Ratelimit.slidingWindow()`, partitioned by Clerk `userId`:
   - **Store Applications**: `3 requests / 24 hours`
   - **Coupon Verifications**: `5 requests / 10 seconds`
   - **Product Reviews**: `10 requests / 1 hour`
@@ -65,7 +65,7 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 ## ✨ Features
 
 ### 🛍️ Shopper Experience
-- **Instant Catalog Search**: Weighted PostgreSQL full-text search with category, min/max price filtering, sorting (`newest`, `price_asc`, `price_desc`, `rating`), and server-side pagination.
+- **Instant Catalog Search**: Weighted PostgreSQL full-text search with single-category and min/max price filtering, sorting (`newest`, `price_asc`, `price_desc`, `rating`), and server-side pagination.
 - **Persistent Cart**: Global cart state synchronizing across devices using Redux Toolkit and server-validated `/api/cart`.
 - **Flexible Checkout**: Supports **Stripe Card Checkout** and **Cash on Delivery (COD)** with server-side price, coupon, and shipping calculation.
 - **Address Management**: Full create, edit, and delete delivery addresses with ownership checks.
@@ -74,15 +74,15 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 - **Order Tracking, Cancellation & Verified Reviews**: Paginated order tracking, customer cancellation on `ORDER_PLACED` orders, and verified buyer star ratings (1–5) restricted strictly to `DELIVERED` orders containing the purchased product.
 
 ### 🏪 Vendor / Store Owner Portal
-- **Merchant Onboarding**: Custom storefront setup (branding, ImageKit-optimized logo, unique subdomain/slug).
+- **Merchant Onboarding**: Custom storefront setup (branding, ImageKit-optimized logo, unique `/shop/[username]` path slug).
 - **Stripe Express Onboarding**: Seamless merchant identity verification and direct bank account payouts.
 - **Inventory & Catalog Management**: Full product CRUD (`POST`/`GET`/`PATCH`/`DELETE`), integer `stockQuantity`, separate `isPaused` availability toggle, WebP image pipeline with safe orphan cleanup, and pricing validation.
 - **Store Analytics & Fulfillment**: Paginated, store-scoped order management enforcing an explicit state machine (`ORDER_PLACED` → `PROCESSING` → `SHIPPED` → `DELIVERED`, with `CANCELLED` rules and idempotent stock restoration/refunds).
 
 ### 🛡️ Platform Admin Dashboard
-- **Executive Metrics**: Visual metrics via Recharts covering gross merchandise value (GMV), platform net commission, active stores, and order volume.
+- **Executive Metrics**: Visual metrics via Recharts covering revenue, total stores, total products, and non-cancelled paid/COD order volume.
 - **Store Moderation**: Review, approve, reject, or suspend vendor storefronts.
-- **Coupon Lifecycle Management**: Create, inspect, edit, and deactivate sitewide or user-targeted discount campaigns.
+- **Coupon Lifecycle Management**: Create, list, and delete sitewide or user-targeted discount campaigns (with automatic expiry via Inngest).
 
 ---
 
@@ -158,6 +158,8 @@ erDiagram
 
 | Method | Endpoint | Description | Access | Rate Limit |
 | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/store/data` | Fetch public storefront info and available (non-paused, in-stock) products | Public | Public |
+| `GET` | `/api/store/is-seller` | Check whether the current user owns an approved store | Authenticated | Protected |
 | `POST` | `/api/store/create` | Submit seller application and create vendor profile | Authenticated | `3 req / 24h` |
 | `POST` | `/api/store/onboard` | Generate Stripe Connect Express onboarding link | Seller | Authenticated |
 | `GET` | `/api/store/dashboard` | Fetch store-specific metrics, earnings, and order summary | Seller | Authenticated |
@@ -169,11 +171,14 @@ erDiagram
 
 | Method | Endpoint | Description | Access | Rate Limit |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/stripe` | Stripe Webhook handler (Idempotency & Transfer processing) | Stripe Signature | Public |
-| `GET` | `/api/admin/dashboard`| Aggregate GMV, commissions, and revenue analytics | Admin | Admin-only |
+| `POST` | `/api/stripe` | Stripe Webhook handler (`checkout.session.completed`, `account.updated`, failure/expiry) | Stripe Signature | Public |
+| `GET` | `/api/inngest` | Inngest event webhook endpoint (`GET` / `POST` / `PUT`) | Inngest Signing Key | Public |
+| `GET` | `/api/admin/is-admin` | Check whether the current user has `publicMetadata.role === "admin"` | Admin | Admin-only |
+| `GET` | `/api/admin/stores` | List all stores for moderation | Admin | Admin-only |
+| `GET` | `/api/admin/dashboard`| Aggregate non-cancelled paid/COD order revenue, stores, and products | Admin | Admin-only |
 | `POST` | `/api/admin/approve-store` | Approve or reject pending vendor applications | Admin | Admin-only |
 | `POST` | `/api/admin/toggle-store`  | Toggle active/inactive status across storefronts | Admin | Admin-only |
-| `POST` | `/api/admin/coupon` | Create, update, or expire platform promotional coupons | Admin | Admin-only |
+| `GET` / `POST` / `DELETE` | `/api/admin/coupon` | List, create (Zod-validated), or delete platform promotional coupons | Admin | Admin-only |
 
 ---
 
@@ -219,12 +224,14 @@ Fill in all necessary secrets as described in the [Environment Configuration](#-
 
 ### 4. Database Migration & Client Generation
 
-Push the schema to your PostgreSQL database and generate the Prisma Client:
+Apply the SQL migrations (including triggers like `product_fts_update` and `sync_product_in_stock` plus `CHECK` constraints) and generate the Prisma Client:
 
 ```bash
 npx prisma generate
-npx prisma db push
+npx prisma migrate deploy
 ```
+
+> **Note:** Prefer `npx prisma migrate deploy` over `npx prisma db push` so custom PostgreSQL triggers (`product_fts_update`, `sync_product_in_stock`), `isPaused`, and `CHECK ("stockQuantity" >= 0)` constraints are applied consistently.
 
 ### 5. Run the Local Development Server
 
@@ -396,9 +403,27 @@ RUN_INTEGRATION_TESTS=true DATABASE_URL="postgresql://..." npm run test:concurre
 # Run end-to-end browser tests (Playwright)
 npm run test:e2e
 
+# Open interactive Playwright UI
+npm run test:e2e:ui
+
 # Run unit + integration tests together
 npm run test:all
+
+# Generate coverage report (requires @vitest/coverage-v8 installed locally)
+npm run test:coverage
 ```
+
+---
+
+## 🔮 Future Scope
+
+- **Multi-Category Filtering & Cursor Pagination**: Support selecting multiple categories at once and cursor-based pagination for very large catalogs.
+- **Admin Coupon Edit/Pause & Commission Analytics**: Add endpoints to edit/deactivate existing coupons and display net platform commission breakdowns on `/admin`.
+- **Tax Engine Integration**: Wire Stripe Tax or regional GST/VAT rate tables into `lib/checkoutPricing.js` (currently defaults to `0`).
+- **SKU / Product Variants**: Add per-variant attributes (size, color) and independent variant stock quantities.
+- **Transfer Failure Retry Queue**: Use Inngest to retry failed post-payment `stripe.transfers.create` vendor payouts.
+- **Guest Checkout & Wishlists**: Optional guest checkout flow and persistent shopper wishlists.
+- **Complete Zod + `lib/apiResponse.js` Rollout**: Migrate remaining legacy routes (`/api/products`, `/api/address`, `/api/store/product`, `/api/admin/*`) to the standardized envelope.
 
 ---
 

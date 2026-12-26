@@ -18,6 +18,7 @@ export async function GET(request){
       }
 
        const orderFilter = {
+           status: { not: "CANCELLED" },
            OR: [
                { paymentMethod: "COD" },
                { AND: [{ paymentMethod: "STRIPE" }, { isPaid: true }] }

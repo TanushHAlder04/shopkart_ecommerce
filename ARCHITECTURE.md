@@ -49,9 +49,11 @@ The checkout lifecycle is engineered for atomic consistency, zero double-payouts
 +-----------------------------------------------------------------------------------+
 | 5. Webhook Ingestion & Idempotency (app/api/stripe/route.js)                      |
 |    - Validates signature with `stripe.webhooks.constructEvent`                    |
-|    - Filters strictly on `checkout.session.completed` (ignores payment_intent)   |
+|    - Checks `prisma.stripeEvent.findUnique({ where: { id: event.id } })` first    |
+|    - Filters on `checkout.session.completed` (ignores payment_intent.succeeded)   |
+|    - Also handles `account.updated` to set `stripeAccountStatus` (`active` when   |
+|      `charges_enabled && details_submitted`, else `pending`) idempotently         |
 |    - Atomic Transaction:                                                          |
-|      * Checks `prisma.stripeEvent.findUnique({ where: { id: event.id } })`        |
 |      * Inserts `stripeEvent.create` and updates orders `isPaid: true` atomically  |
 |      * Clears user's cart `{ cart: {} }` in database                              |
 |      * Collects vendor payout metadata into a pending list                        |
@@ -94,7 +96,7 @@ The checkout lifecycle is engineered for atomic consistency, zero double-payouts
 
 ### PostgreSQL Full-Text Search (tsvector + GIN Index)
 - **Role**: Sub-millisecond text search and relevance ranking over product catalogs.
-- **Why Chosen**: Postgres native `tsvector` with a stored generated column (`p.fts`) and a Generalized Inverted Index (`product_fts_idx GIN(fts)`) provides sub-millisecond full-text search with `ts_rank` relevance ordering directly in the database. This avoids the cost, infrastructure maintenance, and data synchronization overhead of external search engines (such as Elasticsearch or Algolia) for catalog sizes under 100k items.
+- **Why Chosen**: Postgres native `tsvector` (`p.fts`) automatically maintained by the `product_fts_update` trigger (`BEFORE INSERT OR UPDATE OF name, description`) and indexed with a Generalized Inverted Index (`product_fts_idx GIN(fts)`) provides sub-millisecond full-text search with `ts_rank` relevance ordering directly in the database. This avoids the cost, infrastructure maintenance, and data synchronization overhead of external search engines (such as Elasticsearch or Algolia) for catalog sizes under 100k items.
 
 ---
 

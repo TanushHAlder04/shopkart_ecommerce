@@ -15,8 +15,17 @@ export async function GET(request){
             return NextResponse.json({ error: "Not authorized as seller" }, { status: 401 });
         }
         
-        //Get all orders for Seller
-        const orders = await prisma.order.findMany({ where: {storeId}})
+        // Get valid (non-cancelled, paid Stripe or COD) orders for Seller
+        const orders = await prisma.order.findMany({
+            where: {
+                storeId,
+                status: { not: "CANCELLED" },
+                OR: [
+                    { paymentMethod: "COD" },
+                    { AND: [{ paymentMethod: "STRIPE" }, { isPaid: true }] },
+                ],
+            },
+        })
 
         //Get all orders with ratings for Seller
          const products = await prisma.product.findMany({ where: {storeId}})

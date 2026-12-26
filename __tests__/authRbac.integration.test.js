@@ -14,10 +14,11 @@ const {
     mockInvalidateCache: vi.fn(),
     mockRecordAuditLog: vi.fn(),
     mockPrisma: {
-        store: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-        product: { findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
+        store: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), count: vi.fn() },
+        product: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn() },
         order: { count: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
         orderItem: { count: vi.fn(), findMany: vi.fn() },
+        rating: { findMany: vi.fn() },
         coupon: { findMany: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
         $transaction: vi.fn(),
     },
@@ -65,6 +66,7 @@ import { POST as approveStore } from "@/app/api/admin/approve-store/route";
 import { POST as toggleStore } from "@/app/api/admin/toggle-store/route";
 import { GET as getAdminStores } from "@/app/api/admin/stores/route";
 import { GET as getAdminDashboard } from "@/app/api/admin/dashboard/route";
+import { GET as getStoreDashboard } from "@/app/api/store/dashboard/route";
 import { GET as getAdminCoupons } from "@/app/api/admin/coupon/route";
 import { PATCH as patchProduct, DELETE as deleteProduct } from "@/app/api/store/product/route";
 import { POST as postStoreOrder } from "@/app/api/store/orders/route";
@@ -200,5 +202,43 @@ describe("RBAC & Cross-Tenant Ownership Integration Tests", () => {
             })
         );
         expect(res.status).toBe(403);
+    });
+
+    it("excludes CANCELLED orders on admin dashboard", async () => {
+        mockAuth.mockResolvedValue({
+            userId: "admin_1",
+            sessionClaims: { metadata: { role: "admin" } },
+        });
+        mockPrisma.order.count.mockResolvedValue(2);
+        mockPrisma.store.count.mockResolvedValue(1);
+        mockPrisma.product.count.mockResolvedValue(5);
+        mockPrisma.order.findMany.mockResolvedValue([{ createdAt: new Date(), total: 100 }]);
+
+        const res = await getAdminDashboard(new Request("http://localhost:3000/api/admin/dashboard"));
+        expect(res.status).toBe(200);
+        expect(mockPrisma.order.count).toHaveBeenCalledWith({
+            where: expect.objectContaining({ status: { not: "CANCELLED" } }),
+        });
+    });
+
+    it("excludes CANCELLED and unpaid Stripe drafts on seller dashboard", async () => {
+        mockAuth.mockResolvedValue({ userId: "vendor_1" });
+        mockAuthSeller.mockResolvedValue("store_1");
+        mockPrisma.order.findMany.mockResolvedValue([{ total: 75 }]);
+        mockPrisma.product.findMany.mockResolvedValue([{ id: "p1" }]);
+        mockPrisma.rating.findMany.mockResolvedValue([]);
+
+        const res = await getStoreDashboard(new Request("http://localhost:3000/api/store/dashboard"));
+        expect(res.status).toBe(200);
+        expect(mockPrisma.order.findMany).toHaveBeenCalledWith({
+            where: {
+                storeId: "store_1",
+                status: { not: "CANCELLED" },
+                OR: [
+                    { paymentMethod: "COD" },
+                    { AND: [{ paymentMethod: "STRIPE" }, { isPaid: true }] },
+                ],
+            },
+        });
     });
 });

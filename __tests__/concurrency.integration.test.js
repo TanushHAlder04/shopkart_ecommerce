@@ -21,6 +21,7 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
     const rollbackProductId = `test_prod_rb_${suffix}`;
 
     beforeAll(async () => {
+        if (!shouldRun) return;
         if (process.env.NODE_ENV === "production" && process.env.ALLOW_TEST_DB !== "true") {
             throw new Error("Refusing to run integration tests with NODE_ENV=production");
         }
@@ -96,6 +97,7 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
     });
 
     afterAll(async () => {
+        if (!shouldRun) return;
         await prisma.rating.deleteMany({ where: { userId: testUserId } });
         await prisma.order.deleteMany({ where: { storeId: testStoreId } });
         await prisma.product.deleteMany({ where: { storeId: testStoreId } });

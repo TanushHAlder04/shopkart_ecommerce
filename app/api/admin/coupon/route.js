@@ -1,5 +1,6 @@
 import { inngest } from "@/inngest/client";
 import { prisma } from "@/lib/prisma";
+import { couponCreateSchema, formatZodError } from "@/lib/validationSchemas";
 import authAdmin from "@/middlewares/authAdmin";
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from "next/server";
@@ -18,21 +19,23 @@ export async function POST(request) {
             return NextResponse.json({ error: "Not Authorized" }, { status: 401 })
         }
 
-        const { coupon } = await request.json()
-        coupon.code = coupon.code.toUpperCase()
+        const body = await request.json().catch(() => null)
+        const parsed = couponCreateSchema.safeParse(body?.coupon)
+        if (!parsed.success) {
+            return NextResponse.json({ error: formatZodError(parsed.error) }, { status: 400 })
+        }
 
-        await prisma.coupon.create({ data: coupon }).then(async (coupon) => {
-            //Run Inngest Scheduler Function to delete coupon on expire
-            await inngest.send({
-                name: "app/coupon.expired",
-                data: {
-                    code: coupon.code,
-                    expires_at: coupon.expiresAt,
-                }
-            })
+        const createdCoupon = await prisma.coupon.create({ data: parsed.data })
+        // Run Inngest Scheduler Function to delete coupon on expiry
+        await inngest.send({
+            name: "app/coupon.expired",
+            data: {
+                code: createdCoupon.code,
+                expires_at: createdCoupon.expiresAt,
+            }
         })
 
-        return NextResponse.json({ message: "Coupon Added Sucessfully" })
+        return NextResponse.json({ message: "Coupon Added Successfully", coupon: createdCoupon })
 
     } catch (error) {
         console.error(error)
@@ -40,7 +43,7 @@ export async function POST(request) {
     }
 }
 
-//Delete coupon /api/coupon?id=couponId
+// Delete coupon /api/admin/coupon?code=COUPON_CODE
 export async function DELETE(request) {
     try {
         const { userId, sessionClaims } = await auth()
