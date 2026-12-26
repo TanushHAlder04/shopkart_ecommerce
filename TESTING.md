@@ -21,7 +21,7 @@ Follow these exact numbered steps to verify critical business logic, security gu
    - Address: `100 Innovation Way, Austin, TX 78701`
    - Logo: Upload any sample image (`.png` / `.webp`).
 5. Submit the form. Verify toast message: `"applied, waiting for approval"`.
-6. Open an incognito window, navigate to `http://localhost:3000`, and log in as the Admin user (`NEXT_PUBLIC_ADMIN_EMAIL`).
+6. Open an incognito window, navigate to `http://localhost:3000`, and log in as the Admin user (Clerk user with `publicMetadata: { "role": "admin" }`).
 7. Open `/admin/approve`. Confirm `Acme Electronics` appears in the pending list with full store info.
 8. Click **Approve**. Verify the store status updates to `approved` and appears in `/admin/stores` with `Active` toggled ON.
 
@@ -79,26 +79,71 @@ Follow these exact numbered steps to verify critical business logic, security gu
 
 ## 2. Automated Test Matrix
 
-| Test Suite | File Path | Coverage |
-| :--- | :--- | :--- |
-| **Checkout Calculation Unit Tests** | `__tests__/checkout.test.js` | Shipping fees calculation, member zero-shipping waiver, coupon discount percentage deduction |
-| **API Auth & Security Tests** | `__tests__/security.test.js` | 401 Unauthorized on missing `userId` / `storeId` in dashboard and address routes |
-| **Rate Limiter Fail-Closed Tests** | `__tests__/rateLimit.test.js` | Verification of fail-closed behavior (`{ success: false }`) when Redis throws an unexpected error |
-| **Webhook Idempotency Tests** | `__tests__/webhook.test.js` | Verification that duplicate webhook event IDs are rejected without re-executing transactions |
-| **End-to-End Playwright Tests** | `e2e/checkout.spec.js` | Single-store checkout UI flow, seller dashboard status checks, charges_enabled validations |
+| Category | File Path | Coverage | Runs Offline / In CI |
+| :--- | :--- | :--- | :--- |
+| **Checkout Calculation Unit** | `__tests__/checkout.test.js` | Shipping fees, Plus member waiver, coupon discount % | Yes |
+| **Checkout Stock & Rollback Unit** | `__tests__/checkoutStock.test.js` | Integer stock deduction, oversell block, Redis/Stripe rollback | Yes |
+| **Catalog, Inventory & ImageKit Unit** | `__tests__/catalogInventory.test.js` | Validation, query caps, Lua/fallback/restore, cache bump, audit sanitization, ImageKit cleanup, CRUD ownership | Yes |
+| **Order Lifecycle & Cart Unit** | `__tests__/orderLifecycle.test.js` | Server pricing, Zod schemas, state machine, role cancellation, cart stock check, order pagination | Yes |
+| **Unit Business Logic** | `__tests__/unitBusinessLogic.test.js` | Zod schemas, taxRate/multi-vendor shipping, Stripe refunds, `apiHandleError`, `authSeller`, `cartSlice` | Yes |
+| **P0/P1 Regression Tests** | `__tests__/pauseAndRating.regression.test.js` | `isPaused` vs `inStock` separation, replenish without auto-unpause, `/api/rating` auth/DELIVERED/ownership/duplicate | Yes |
+| **API Auth & Security** | `__tests__/security.test.js` | `401` guards, Clerk `publicMetadata`, address whitelisting/`PATCH`/`DELETE`, `/api/orders` | Yes |
+| **Rate Limiter Fail-Closed** | `__tests__/rateLimit.test.js` | Fail-closed `{ success: false }` on Redis outages | Yes |
+| **Webhook Idempotency** | `__tests__/webhook.test.js` | Duplicate webhook event skipping & Connect transfer math | Yes |
+| **RBAC & Ownership Integration** | `__tests__/authRbac.integration.test.js` | Shopper vs Admin, Vendor A vs B isolation, Customer A vs B cancel, non-seller `403` | Yes (mocked Prisma) |
+| **Payments & Webhooks Integration** | `__tests__/paymentsWebhooks.integration.test.js` | Invalid signatures (`400`), expiry stock restore, `payment_intent.succeeded` skip, coupon limits, multi-vendor checkout | Yes (mocked Prisma/Stripe) |
+| **Real Concurrency & DB Integrity** | `__tests__/concurrency.integration.test.js` | 10 simultaneous checkouts (`stockQuantity = 1`) via Redis Lua + Postgres `FOR UPDATE`, `CHECK >= 0`, tx rollback | **Skipped by default** (requires `RUN_INTEGRATION_TESTS=true`, test Postgres & Redis) |
+| **Playwright E2E — Checkout/Vendor** | `e2e/checkout.spec.js` | Checkout UI flow, Stripe Connect onboarding banner, disabled publish when pending | Local / Staging (mocked APIs) |
+| **Playwright E2E — Shopper** | `e2e/shopper.spec.js` | `/shop` catalog, category filter, sort (`expect.poll`), pagination, out-of-stock badge | Local / Staging (mocked APIs) |
+| **Playwright E2E — Vendor Orders** | `e2e/vendor-admin.spec.js` | `/store/orders` valid next statuses & disabled terminal orders | Local / Staging (mocked APIs) |
 
 ---
 
 ## 3. Running Automated Tests
 
 ```bash
-# Run unit and integration tests (Vitest)
-npx vitest run
+# Run unit tests (Vitest)
+npm run test:unit
 
-# Run end-to-end tests (Playwright)
-npx playwright test
+# Run integration tests (Vitest — mocked external boundaries)
+npm run test:integration
 
-# Generate Prisma Client & Run production build
+# Run unit + integration together
+npm run test:all
+
+# Run real concurrency & DB integrity suite (NEVER point at production)
+RUN_INTEGRATION_TESTS=true \
+DATABASE_URL="postgresql://..." \
+UPSTASH_REDIS_REST_URL="https://..." \
+UPSTASH_REDIS_REST_TOKEN="..." \
+npm run test:concurrency
+
+# Run end-to-end tests (Playwright — build first)
+npm run build
+npm run test:e2e
+
+# Interactive Playwright UI
+npm run test:e2e:ui
+
+# ESLint, Prisma validation & production build
+npm run lint
+npx prisma validate
 npx prisma generate
 npm run build
 ```
+
+> **Note on skipped / external tests:**
+> - `concurrency.integration.test.js` is intentionally skipped during normal `npm test` runs so it never touches a live or production database. It refuses to run if `NODE_ENV=production` unless `ALLOW_TEST_DB=true`.
+> - `npm run test:coverage` is configured in `package.json`; install `@vitest/coverage-v8` locally if you need HTML/text coverage reports.
+
+---
+
+## 4. GitHub Actions CI Workflow
+
+Defined in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), running on pushes to `main`/`master` and all pull requests:
+
+1. Spins up an isolated `postgres:16-alpine` service container (`shopkart_ci`).
+2. Installs dependencies with `npm ci` (Node.js 22 with npm cache).
+3. Runs `npx prisma validate`, `npx prisma generate`, and `npx prisma migrate deploy` against the CI container.
+4. Runs `npm run lint`, `npm run test:unit`, `npm run test:integration`, and `npm run build`.
+5. Never connects to production databases or live Stripe accounts. Configure `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` as GitHub Actions secrets if required by your Clerk build-time validation.

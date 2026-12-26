@@ -1,5 +1,7 @@
 # 🛒 ShopKart — Modern Enterprise Multi-Vendor E-Commerce Platform
 
+[![CI](https://github.com/TanushHAlder04/shopkart_ecommerce/actions/workflows/ci.yml/badge.svg)](https://github.com/TanushHAlder04/shopkart_ecommerce/actions/workflows/ci.yml)
+
 An enterprise-grade, high-concurrency multi-vendor e-commerce platform engineered with **Next.js 15 (App Router)**, **Prisma ORM**, **Neon PostgreSQL**, **Clerk Authentication**, **Stripe Connect**, **Upstash Redis**, and **Redux Toolkit**.
 
 
@@ -34,10 +36,12 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 
 ## ⚡ Key Architectural Highlights
 
-### 1. Concurrency & Overselling Protection (`SELECT ... FOR UPDATE`)
-- Eliminates inventory race conditions during flash sales.
-- Product inventory rows are locked using PostgreSQL **row-level locks** (`SELECT FOR UPDATE`) within an atomic Prisma transaction executed in under `<50ms`.
+### 1. Concurrency & Overselling Protection (Redis Lua + `SELECT ... FOR UPDATE`)
+- Eliminates inventory race conditions during flash sales using integer `stockQuantity` (with DB `CHECK ("stockQuantity" >= 0)`).
+- Attempts atomic reservation via an Upstash Redis Lua script (`lib/inventory.js`), falling back safely to PostgreSQL when Redis is unavailable.
+- Locks product rows in deterministic sorted ID order using PostgreSQL **row-level locks** (`SELECT FOR UPDATE`) within an atomic Prisma transaction.
 - Inventory is reserved prior to initiating Stripe Checkout sessions. If session creation fails or expires, an automated rollback restores inventory.
+- Separate `isPaused` seller pause flag ensures the `sync_product_in_stock` DB trigger derives `inStock` strictly from `stockQuantity > 0` without overriding seller pauses.
 
 ### 2. Multi-Vendor Payout Splitting (Stripe Connect)
 - Implements Stripe **Separate Charges and Transfers** (`stripe.transfers.create`).
@@ -61,18 +65,19 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 ## ✨ Features
 
 ### 🛍️ Shopper Experience
-- **Instant Catalog Search**: Full-text searching and multi-category filtering.
-- **Persistent Cart**: Global cart state synchronizing across devices using Redux Toolkit and Server Actions.
-- **Flexible Checkout**: Supports **Stripe Card Checkout** and **Cash on Delivery (COD)**.
+- **Instant Catalog Search**: Weighted PostgreSQL full-text search with category, min/max price filtering, sorting (`newest`, `price_asc`, `price_desc`, `rating`), and server-side pagination.
+- **Persistent Cart**: Global cart state synchronizing across devices using Redux Toolkit and server-validated `/api/cart`.
+- **Flexible Checkout**: Supports **Stripe Card Checkout** and **Cash on Delivery (COD)** with server-side price, coupon, and shipping calculation.
+- **Address Management**: Full create, edit, and delete delivery addresses with ownership checks.
 - **Member Plus Subscriptions**: Automated shipping fee waiver rules ($5 base shipping waived).
 - **Coupons & Promotions**: Dynamic discount calculations with targeted constraints (New Users, Plus Members, Expiration dates).
-- **Order Tracking & Verified Reviews**: Real-time order status tracking with verified buyer star ratings (1–5) and feedback.
+- **Order Tracking, Cancellation & Verified Reviews**: Paginated order tracking, customer cancellation on `ORDER_PLACED` orders, and verified buyer star ratings (1–5) restricted strictly to `DELIVERED` orders containing the purchased product.
 
 ### 🏪 Vendor / Store Owner Portal
 - **Merchant Onboarding**: Custom storefront setup (branding, ImageKit-optimized logo, unique subdomain/slug).
 - **Stripe Express Onboarding**: Seamless merchant identity verification and direct bank account payouts.
-- **Inventory & Catalog Management**: Real-time product creation, WebP image pipeline, pricing controls, and stock availability toggles.
-- **Store Analytics & Fulfillment**: Store-scoped order management with status updates (`ORDER_PLACED` → `PROCESSING` → `SHIPPED` → `DELIVERED`).
+- **Inventory & Catalog Management**: Full product CRUD (`POST`/`GET`/`PATCH`/`DELETE`), integer `stockQuantity`, separate `isPaused` availability toggle, WebP image pipeline with safe orphan cleanup, and pricing validation.
+- **Store Analytics & Fulfillment**: Paginated, store-scoped order management enforcing an explicit state machine (`ORDER_PLACED` → `PROCESSING` → `SHIPPED` → `DELIVERED`, with `CANCELLED` rules and idempotent stock restoration/refunds).
 
 ### 🛡️ Platform Admin Dashboard
 - **Executive Metrics**: Visual metrics via Recharts covering gross merchandise value (GMV), platform net commission, active stores, and order volume.
@@ -92,7 +97,8 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 | **Authentication** | [Clerk Auth](https://clerk.com/) | Multi-session user auth, protected middleware routes |
 | **Database & ORM** | [Neon PostgreSQL](https://neon.tech/), [Prisma 7](https://www.prisma.io/) | Serverless relational SQL with `@prisma/adapter-neon` |
 | **Payments & Payouts**| [Stripe Node SDK](https://stripe.com/) | Hosted Checkout, Stripe Connect Express, Webhooks |
-| **Rate Limiting** | [Upstash Redis](https://upstash.com/) | Serverless Redis distributed sliding window limiter |
+| **Rate Limiting & Cache** | [Upstash Redis](https://upstash.com/) | Distributed sliding-window limiter, Lua stock reservation, versioned catalog cache |
+| **Validation** | [Zod](https://zod.dev/) | Shared runtime schemas for API payloads and query parameters |
 | **Media CDN** | [ImageKit](https://imagekit.io/) | Real-time image optimization, WebP compression, CDN |
 | **Async Workflows** | [Inngest](https://www.inngest.com/) | Background event handling and automated job queues |
 | **Testing & E2E** | [Vitest](https://vitest.dev/), [Playwright](https://playwright.dev/) | Unit calculations, webhook simulation, browser E2E flows |
@@ -123,11 +129,12 @@ erDiagram
 
 * **`User`**: Core account entity managed alongside Clerk ID, containing serialized cart state, addresses, orders, and store references.
 * **`Store`**: Multi-vendor storefront entity with verification status (`pending`, `approved`, `rejected`), custom username, and linked `stripeAccountId`.
-* **`Product`**: Store items with pricing (`mrp`, `price`), WebP image array, stock flag (`inStock`), and PostgreSQL full-text search vector (`fts`).
-* **`Order` & `OrderItem`**: Checkout record tracking monetary totals, payment method (`COD` or `STRIPE`), payment status, address, coupon snapshots, and line items.
+* **`Product`**: Store items with pricing (`mrp`, `price`), WebP image array, integer `stockQuantity` (`CHECK >= 0`), DB-derived `inStock`, seller-controlled `isPaused`, and weighted PostgreSQL full-text search vector (`fts`).
+* **`Order` & `OrderItem`**: Checkout record tracking `subtotal`, `discountAmount`, `shippingFee`, `taxAmount`, `total`, payment method (`COD` or `STRIPE`), `paymentIntentId`, status (`ORDER_PLACED`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `CANCELLED`), cancellation/refund idempotency fields, address, coupon snapshots, and line items.
 * **`Rating`**: Verified product reviews (1–5 stars) uniquely constrained by `[userId, productId, orderId]`.
 * **`Coupon`**: Discount definitions with rule-based flags (`forNewUser`, `forMember`, `isPublic`, `expiresAt`).
 * **`StripeEvent`**: Webhook idempotency ledger logging Stripe event IDs.
+* **`AuditLog`**: Sanitized audit trail for seller, admin, and inventory/order actions.
 
 ---
 
@@ -137,13 +144,15 @@ erDiagram
 
 | Method | Endpoint | Description | Access | Rate Limit |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/products` | Retrieve catalog with optional search (`?search=`) and category filters | Public | Public |
+| `GET` | `/api/products` | Retrieve paginated catalog with FTS (`?search=`), category, price, storeId, and sort | Public | Public |
+| `GET` / `POST` | `/api/cart` | Load or persist user cart with Zod and live DB stock/pause validation | Authenticated | Protected |
 | `POST` | `/api/coupon` | Validate and compute discount for a coupon code | Authenticated | `5 req / 10s` |
-| `Action` | `placeOrderAction` | Atomic checkout Server Action with row locking (`SELECT FOR UPDATE`) | Authenticated | Protected |
-| `GET` | `/api/orders` | Retrieve authenticated customer's order history | Authenticated | Protected |
+| `Action` | `placeOrderAction` | Atomic checkout Server Action (Redis Lua + `SELECT FOR UPDATE`) | Authenticated | Protected |
+| `GET` | `/api/orders` | Retrieve paginated authenticated customer's order history | Authenticated | Protected |
+| `POST` | `/api/orders/cancel` | Cancel customer order (`ORDER_PLACED` only) with stock restore & refund | Authenticated | Protected |
 | `GET` | `/api/orders/verify-payment` | Verify order payment status for post-checkout polling | Authenticated | Protected |
-| `POST` | `/api/address` | Create or update customer delivery address | Authenticated | Standard |
-| `POST` | `/api/rating` | Submit a verified buyer rating and review | Authenticated | `10 req / 1 hr` |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/address` | Full CRUD for customer delivery addresses with field whitelisting | Authenticated | Standard |
+| `GET` / `POST` | `/api/rating` | Submit verified buyer rating (`DELIVERED` + purchased product + owner) | Authenticated | `10 req / 1 hr` |
 
 ### Vendor & Store Endpoints
 
@@ -152,9 +161,9 @@ erDiagram
 | `POST` | `/api/store/create` | Submit seller application and create vendor profile | Authenticated | `3 req / 24h` |
 | `POST` | `/api/store/onboard` | Generate Stripe Connect Express onboarding link | Seller | Authenticated |
 | `GET` | `/api/store/dashboard` | Fetch store-specific metrics, earnings, and order summary | Seller | Authenticated |
-| `POST` | `/api/store/product` | Create or modify store products | Seller | Authenticated |
-| `POST` | `/api/store/stock-toggle` | Toggle instant product in-stock availability | Seller | Authenticated |
-| `GET` | `/api/store/orders` | List customer orders for the seller's store | Seller | Authenticated |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/store/product` | Full seller product CRUD with ownership checks and ImageKit cleanup | Seller | Authenticated |
+| `POST` | `/api/store/stock-toggle` | Pause/unpause (`isPaused`) or update integer `stockQuantity` | Seller | Authenticated |
+| `GET` / `POST` | `/api/store/orders` | List paginated store orders and update status via state machine | Seller | Authenticated |
 
 ### Admin & Webhook Endpoints
 
@@ -240,7 +249,10 @@ NEXT_PUBLIC_CURRENCY_SYMBOL='$'
 # ------------------------------------------------------------------------------
 # 2. ROLE-BASED ACCESS CONTROL (RBAC)
 # ------------------------------------------------------------------------------
-ADMIN_EMAIL="admin@example.com,superadmin@example.com"
+# Admin access is enforced via Clerk `publicMetadata: { "role": "admin" }`
+# exposed on JWT `sessionClaims` (Dashboard -> Sessions -> Customize session token:
+#   { "metadata": "{{user.public_metadata}}" }
+# )
 
 # ------------------------------------------------------------------------------
 # 3. CLERK AUTHENTICATION
@@ -309,11 +321,19 @@ stripe listen --forward-to localhost:3000/api/stripe
 
 ```text
 shopkart_ecommerce/
-├── __tests__/                  # Unit & integration test suites (Vitest)
-│   ├── checkout.test.js        # Checkout computation & discount tests
-│   ├── ratelimit.test.js       # Sliding-window rate limit tests
-│   ├── rbac.test.js            # Role-based access control tests
-│   └── webhook.test.js         # Stripe webhook idempotency & payout tests
+├── __tests__/                          # Unit & integration test suites (Vitest)
+│   ├── authRbac.integration.test.js    # RBAC & cross-tenant ownership tests
+│   ├── catalogInventory.test.js        # Validation, cache, ImageKit, CRUD & Lua tests
+│   ├── checkout.test.js                # Checkout computation & discount tests
+│   ├── checkoutStock.test.js           # Atomic stock deduction & rollback tests
+│   ├── concurrency.integration.test.js # Real Postgres + Redis concurrency tests
+│   ├── orderLifecycle.test.js          # State machine, cart validation, pagination tests
+│   ├── pauseAndRating.regression.test.js # P0 isPaused & P1 /api/rating regressions
+│   ├── paymentsWebhooks.integration.test.js # Signatures, expiry restore, multi-vendor
+│   ├── rateLimit.test.js               # Sliding-window fail-closed rate limit tests
+│   ├── security.test.js                # Auth guards, publicMetadata, address CRUD tests
+│   ├── unitBusinessLogic.test.js       # Zod schemas, refunds, cartSlice, authSeller
+│   └── webhook.test.js                 # Stripe webhook idempotency & payout tests
 ├── app/                        # Next.js 15 App Router
 │   ├── (public)/               # Publicly accessible routes
 │   │   ├── cart/               # Cart page & checkout launcher
@@ -339,7 +359,9 @@ shopkart_ecommerce/
 ├── components/                 # Reusable React UI components
 ├── configs/                    # Service configurations (ImageKit)
 ├── e2e/                        # Playwright end-to-end browser tests
-│   └── checkout.spec.js        # Full-flow checkout E2E scenario
+│   ├── checkout.spec.js        # Checkout & Stripe Connect onboarding UI flows
+│   ├── shopper.spec.js         # Shop filters, sort, pagination & out-of-stock UI
+│   └── vendor-admin.spec.js    # Vendor order state-machine UI flow
 ├── inngest/                    # Inngest event definitions and functions
 ├── lib/                        # Utility functions, Prisma client, Redis
 ├── middlewares/                # Custom route protection and auth checks
@@ -357,16 +379,25 @@ shopkart_ecommerce/
 
 ## 🧪 Testing
 
-ShopKart features automated test coverage across unit calculations, security authorization guards, rate limiter fail-closed policies, Stripe webhook idempotency, and full-browser end-to-end user flows.
+ShopKart includes automated Vitest unit/integration suites, a real PostgreSQL + Redis concurrency integration suite, Playwright end-to-end browser specs, and a GitHub Actions CI workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)).
 
-For full manual QA procedures (covering Stripe Connect CLI simulations, webhook replay protection, multi-vendor transfer verification, and admin moderation), refer to [`TESTING.md`](./TESTING.md).
+For complete test procedures, environment isolation, and CI details, refer to [`TESTING.md`](./TESTING.md) and [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ```bash
-# Run unit & integration test suites (Vitest)
-npx vitest run
+# Run unit tests (Vitest)
+npm run test:unit
+
+# Run integration tests (Vitest)
+npm run test:integration
+
+# Run real concurrency test against a dedicated TEST database + Redis
+RUN_INTEGRATION_TESTS=true DATABASE_URL="postgresql://..." npm run test:concurrency
 
 # Run end-to-end browser tests (Playwright)
-npx playwright test
+npm run test:e2e
+
+# Run unit + integration tests together
+npm run test:all
 ```
 
 ---

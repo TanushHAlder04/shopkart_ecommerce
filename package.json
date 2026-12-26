@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
-    "test:unit": "vitest run __tests__/checkout.test.js __tests__/checkoutStock.test.js __tests__/catalogInventory.test.js __tests__/orderLifecycle.test.js __tests__/unitBusinessLogic.test.js __tests__/rateLimit.test.js __tests__/webhook.test.js __tests__/security.test.js",
+    "test:unit": "vitest run __tests__/checkout.test.js __tests__/checkoutStock.test.js __tests__/catalogInventory.test.js __tests__/orderLifecycle.test.js __tests__/unitBusinessLogic.test.js __tests__/pauseAndRating.regression.test.js __tests__/rateLimit.test.js __tests__/webhook.test.js __tests__/security.test.js",
     "test:integration": "vitest run __tests__/authRbac.integration.test.js __tests__/paymentsWebhooks.integration.test.js",
     "test:concurrency": "vitest run __tests__/concurrency.integration.test.js",
     "test:e2e": "playwright test",
