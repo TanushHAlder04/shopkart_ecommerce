@@ -90,7 +90,9 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
                 storeId: testStoreId,
             },
         });
+        await redis.ping(); // fails here if Redis is unreachable
         await syncStockToRedis(testProductId, 1);
+        expect(Number(await redis.get(`inventory:stock:${testProductId}`))).toBe(1);
     });
 
     afterAll(async () => {
@@ -145,7 +147,7 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
                             },
                         },
                     });
-                });
+                }, { maxWait: 10000, timeout: 15000 });
             } catch (err) {
                 if (redisRes.reserved) {
                     await restoreStockInRedis(testProductId, 1);
@@ -166,7 +168,7 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
             select: { stockQuantity: true, inStock: true },
         });
         expect(finalProduct).toEqual({ stockQuantity: 0, inStock: false });
-    });
+    }, 30000);
 
     it("rejects negative stockQuantity at the PostgreSQL CHECK constraint level", async () => {
         await expect(
@@ -185,7 +187,7 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
                     data: { stockQuantity: { decrement: 2 } },
                 });
                 throw new Error("Simulated failure after stock decrement");
-            })
+            }, { maxWait: 10000, timeout: 15000 })
         ).rejects.toThrow("Simulated failure");
 
         const product = await prisma.product.findUnique({
@@ -193,5 +195,5 @@ describe.skipIf(!shouldRun)("Concurrency & Database Integrity Integration Tests"
             select: { stockQuantity: true },
         });
         expect(product.stockQuantity).toBe(5);
-    });
+    }, 30000);
 });

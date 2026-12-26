@@ -51,8 +51,9 @@ test.describe("Shopper Catalog, Search, Filter & Pagination E2E", () => {
 
         // Sort by price ascending
         await page.selectOption("select >> nth=1", "price_asc");
-        await page.waitForLoadState("networkidle");
-        expect(requestedUrls.some((u) => u.includes("sort=price_asc"))).toBe(true);
+        await expect
+            .poll(() => requestedUrls.some((u) => u.includes("sort=price_asc")))
+            .toBe(true);
 
         // Navigate to page 2
         await page.click("button:has-text('Next')");
