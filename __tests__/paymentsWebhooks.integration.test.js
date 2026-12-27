@@ -383,6 +383,28 @@ describe("Coupon API Validation & Rate Limiting", () => {
         );
         expect(notPlus.status).toBe(403);
     });
+
+    it("allows a new non-Plus user to use a coupon marked BOTH forNewUser and forMember, and blocks repeat non-Plus users", async () => {
+        mockPrisma.coupon.findUnique.mockResolvedValue({ code: "NEWORPLUS", forNewUser: true, forMember: true });
+
+        mockPrisma.order.count.mockResolvedValueOnce(0);
+        const newUserRes = await validateCoupon(
+            new Request("http://localhost:3000/api/coupon", {
+                method: "POST",
+                body: JSON.stringify({ code: "NEWORPLUS" }),
+            })
+        );
+        expect(newUserRes.status).toBe(200);
+
+        mockPrisma.order.count.mockResolvedValueOnce(2);
+        const repeatUserRes = await validateCoupon(
+            new Request("http://localhost:3000/api/coupon", {
+                method: "POST",
+                body: JSON.stringify({ code: "NEWORPLUS" }),
+            })
+        );
+        expect(repeatUserRes.status).toBe(403);
+    });
 });
 
 describe("Multi-Vendor Checkout Separation & Manipulated Price Protection", () => {

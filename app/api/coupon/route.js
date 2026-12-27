@@ -1,4 +1,5 @@
 import { apiError, apiHandleError, apiOk, ERROR_CODES } from "@/lib/apiResponse";
+import { checkCouponEligibility } from "@/lib/checkoutPricing";
 import { prisma } from "@/lib/prisma";
 import { couponValidateSchema, formatZodError } from "@/lib/validationSchemas";
 import { couponApplyLimiter, checkRateLimit } from "@/middlewares/rateLimit";
@@ -36,30 +37,18 @@ export async function POST(request) {
             },
         });
 
-        if (!coupon) {
-            return apiError(ERROR_CODES.NOT_FOUND, "Coupon not found or expired", 404);
-        }
+        const hasPlusPlan = typeof has === "function" ? has({ plan: "plus" }) : false;
+        const eligibility = await checkCouponEligibility({
+            coupon,
+            userId,
+            hasPlusPlan,
+            prisma,
+        });
 
-        if (coupon.forNewUser) {
-            const userOrderCount = await prisma.order.count({ where: { userId } });
-            if (userOrderCount > 0) {
-                return apiError(
-                    ERROR_CODES.FORBIDDEN,
-                    "Coupon valid for new users only",
-                    403
-                );
-            }
-        }
-
-        if (coupon.forMember) {
-            const hasPlusPlan = typeof has === "function" ? has({ plan: "plus" }) : false;
-            if (!hasPlusPlan) {
-                return apiError(
-                    ERROR_CODES.FORBIDDEN,
-                    "Coupon valid for Plus members only",
-                    403
-                );
-            }
+        if (!eligibility.eligible) {
+            const code =
+                eligibility.status === 404 ? ERROR_CODES.NOT_FOUND : ERROR_CODES.FORBIDDEN;
+            return apiError(code, eligibility.error, eligibility.status);
         }
 
         return apiOk({ coupon });

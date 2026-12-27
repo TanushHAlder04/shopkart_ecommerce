@@ -6,6 +6,7 @@ import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import {
     calculateOrderBreakdown,
+    checkCouponEligibility,
     normalizeCartItems,
 } from "@/lib/checkoutPricing";
 import {
@@ -78,17 +79,14 @@ export async function placeOrderAction(formData) {
                     expiresAt: { gt: new Date() },
                 },
             });
-            if (!coupon) {
-                return { success: false, error: "Coupon not found or expired" };
-            }
-            if (coupon.forNewUser) {
-                const userOrders = await prisma.order.count({ where: { userId } });
-                if (userOrders > 0) {
-                    return { success: false, error: "Coupon valid for new users only" };
-                }
-            }
-            if (coupon.forMember && !hasPlusPlan) {
-                return { success: false, error: "Coupon valid for plus members only" };
+            const eligibility = await checkCouponEligibility({
+                coupon,
+                userId,
+                hasPlusPlan,
+                prisma,
+            });
+            if (!eligibility.eligible) {
+                return { success: false, error: eligibility.error };
             }
         }
 
