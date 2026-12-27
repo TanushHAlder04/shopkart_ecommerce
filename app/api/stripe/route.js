@@ -9,21 +9,7 @@ import {
     constructDualStripeEvent,
     syncConnectedAccountFromStripe,
 } from "@/lib/stripeConnect";
-
-const PLATFORM_COMMISSION_RATE = 0.10; // 10% platform commission
-
-function computeSplitAmounts(orderTotal) {
-    const totalCents = Math.max(0, Math.round(Number(orderTotal || 0) * 100));
-    const platformFeeCents = Math.round(totalCents * PLATFORM_COMMISSION_RATE);
-    const vendorAmountCents = Math.max(0, totalCents - platformFeeCents);
-    return {
-        totalCents,
-        platformFeeCents,
-        vendorAmountCents,
-        platformFee: parseFloat((platformFeeCents / 100).toFixed(2)),
-        vendorAmount: parseFloat((vendorAmountCents / 100).toFixed(2)),
-    };
-}
+import { computeSplitAmounts } from "@/lib/financials";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -362,6 +348,29 @@ export async function POST(request) {
                         await tx.order.updateMany({
                             where: { transferId: transfer.id },
                             data: { transferStatus: "created", transferError: null },
+                        });
+                    }
+                });
+                break;
+            }
+
+            case "charge.refunded": {
+                const charge = event.data.object;
+                const paymentIntentId =
+                    typeof charge?.payment_intent === "string"
+                        ? charge.payment_intent
+                        : charge?.payment_intent?.id;
+                const isFullRefund =
+                    Number(charge?.amount_refunded || 0) >= Number(charge?.amount || 0) &&
+                    Number(charge?.amount || 0) > 0;
+                const refundStatus = isFullRefund ? "succeeded" : "partially_refunded";
+
+                await prisma.$transaction(async (tx) => {
+                    await tx.stripeEvent.create({ data: { id: event.id } });
+                    if (paymentIntentId) {
+                        await tx.order.updateMany({
+                            where: { paymentIntentId },
+                            data: { refundStatus },
                         });
                     }
                 });

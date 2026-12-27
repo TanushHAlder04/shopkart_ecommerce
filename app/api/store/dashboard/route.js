@@ -1,70 +1,60 @@
+import { computeFinancialSummary } from "@/lib/financials";
 import { prisma } from "@/lib/prisma";
 import authSeller from "@/middlewares/authSeller";
-import { auth } from '@clerk/nextjs/server';
+import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-//Get Dashboard data for Seller ( total orders , total earnings , total products )
-export async function GET(request){
+// Get Dashboard data for Seller (strictly scoped to the authenticated seller's store)
+export async function GET() {
     try {
-        const { userId } = await auth()
+        const { userId } = await auth();
         if (!userId) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
-        const storeId = await authSeller(userId)
+        const storeId = await authSeller(userId);
         if (!storeId) {
             return NextResponse.json({ error: "Not authorized as seller" }, { status: 401 });
         }
-        
-        // Get valid (non-cancelled, paid Stripe or COD) orders for Seller
-        const orders = await prisma.order.findMany({
-            where: {
-                storeId,
-                status: { not: "CANCELLED" },
-                OR: [
-                    { paymentMethod: "COD" },
-                    { AND: [{ paymentMethod: "STRIPE" }, { isPaid: true }] },
-                ],
-            },
-        })
 
-        //Get all orders with ratings for Seller
-         const products = await prisma.product.findMany({ where: {storeId}})
+        const [orders, products] = await Promise.all([
+            prisma.order.findMany({
+                where: {
+                    storeId,
+                    OR: [
+                        { paymentMethod: "COD" },
+                        { AND: [{ paymentMethod: "STRIPE" }, { isPaid: true }] },
+                    ],
+                },
+            }),
+            prisma.product.findMany({ where: { storeId } }),
+        ]);
 
-          const ratings = await prisma.rating.findMany({ 
-            where: {productId: {in: products.map(product => product.id)}},
-            include: {user: true , product: true}        
-        })
+        const ratings = await prisma.rating.findMany({
+            where: { productId: { in: products.map((product) => product.id) } },
+            include: { user: true, product: true },
+        });
 
-        const totalEarnings = parseFloat(orders.reduce((acc, order) => acc + Number(order.total || 0), 0).toFixed(2))
-        const totalPlatformFee = parseFloat(orders.reduce((acc, order) => acc + Number(order.platformFee || 0), 0).toFixed(2))
-        const totalTransferred = parseFloat(
-            orders
-                .filter((order) => order.transferStatus === "created")
-                .reduce((acc, order) => acc + Number(order.vendorAmount || 0), 0)
-                .toFixed(2)
-        )
-        const pendingTransfersCount = orders.filter(
-            (order) => order.paymentMethod === "STRIPE" && order.isPaid && order.transferStatus === "pending"
-        ).length
-        const failedTransfersCount = orders.filter(
-            (order) => order.transferStatus === "failed"
-        ).length
+        const financials = computeFinancialSummary(orders);
 
         const dashboardData = {
             ratings,
-            totalOrders: orders.length,
-            totalEarnings,
-            totalPlatformFee,
-            totalTransferred,
-            pendingTransfersCount,
-            failedTransfersCount,
-            totalProducts: products.length
-        }
+            totalOrders: financials.totalOrders,
+            totalEarnings: financials.grossSales,
+            totalRefunds: financials.totalRefunds,
+            netSales: financials.netSales,
+            totalPlatformFee: financials.platformCommission,
+            vendorEarnings: financials.vendorEarnings,
+            totalTransferred: financials.totalTransferred,
+            pendingTransferAmount: financials.pendingTransferAmount,
+            pendingTransfersCount: financials.pendingTransfersCount,
+            failedTransfersCount: financials.failedTransfersCount,
+            reversedTransfersCount: financials.reversedTransfersCount,
+            totalProducts: products.length,
+        };
 
-        return NextResponse.json({dashboardData});
-
+        return NextResponse.json({ dashboardData });
     } catch (error) {
         console.error(error);
-        return NextResponse.json({error:error.code || error.message},{status:400}) 
+        return NextResponse.json({ error: error.code || error.message }, { status: 400 });
     }
 }

@@ -204,27 +204,64 @@ describe("RBAC & Cross-Tenant Ownership Integration Tests", () => {
         expect(res.status).toBe(403);
     });
 
-    it("excludes CANCELLED orders on admin dashboard", async () => {
+    it("computes admin dashboard metrics excluding CANCELLED orders from sales while tracking refunds", async () => {
         mockAuth.mockResolvedValue({
             userId: "admin_1",
             sessionClaims: { metadata: { role: "admin" } },
         });
-        mockPrisma.order.count.mockResolvedValue(2);
         mockPrisma.store.count.mockResolvedValue(1);
         mockPrisma.product.count.mockResolvedValue(5);
-        mockPrisma.order.findMany.mockResolvedValue([{ createdAt: new Date(), total: 100 }]);
+        mockPrisma.order.findMany.mockResolvedValue([
+            {
+                createdAt: new Date(),
+                total: 100,
+                status: "DELIVERED",
+                isPaid: true,
+                paymentMethod: "STRIPE",
+                platformFee: 10,
+                vendorAmount: 90,
+                transferStatus: "created",
+                refundStatus: null,
+            },
+            {
+                createdAt: new Date(),
+                total: 50,
+                status: "CANCELLED",
+                isPaid: true,
+                paymentMethod: "STRIPE",
+                platformFee: 5,
+                vendorAmount: 45,
+                transferStatus: "reversed",
+                refundStatus: "succeeded",
+            },
+        ]);
 
         const res = await getAdminDashboard(new Request("http://localhost:3000/api/admin/dashboard"));
         expect(res.status).toBe(200);
-        expect(mockPrisma.order.count).toHaveBeenCalledWith({
-            where: expect.objectContaining({ status: { not: "CANCELLED" } }),
-        });
+        const body = await res.json();
+        expect(body.dashboardData.orders).toBe(1);
+        expect(body.dashboardData.grossSales).toBe("100.00");
+        expect(body.dashboardData.totalRefunds).toBe("50.00");
+        expect(body.dashboardData.platformCommission).toBe("10.00");
+        expect(body.dashboardData.vendorEarnings).toBe("90.00");
+        expect(body.dashboardData.totalTransferred).toBe("90.00");
     });
 
-    it("excludes CANCELLED and unpaid Stripe drafts on seller dashboard", async () => {
+    it("scopes seller dashboard strictly to storeId and excludes unpaid Stripe drafts", async () => {
         mockAuth.mockResolvedValue({ userId: "vendor_1" });
         mockAuthSeller.mockResolvedValue("store_1");
-        mockPrisma.order.findMany.mockResolvedValue([{ total: 75 }]);
+        mockPrisma.order.findMany.mockResolvedValue([
+            {
+                total: 100,
+                status: "DELIVERED",
+                isPaid: true,
+                paymentMethod: "STRIPE",
+                platformFee: 10,
+                vendorAmount: 90,
+                transferStatus: "created",
+                refundStatus: null,
+            },
+        ]);
         mockPrisma.product.findMany.mockResolvedValue([{ id: "p1" }]);
         mockPrisma.rating.findMany.mockResolvedValue([]);
 
@@ -233,12 +270,15 @@ describe("RBAC & Cross-Tenant Ownership Integration Tests", () => {
         expect(mockPrisma.order.findMany).toHaveBeenCalledWith({
             where: {
                 storeId: "store_1",
-                status: { not: "CANCELLED" },
                 OR: [
                     { paymentMethod: "COD" },
                     { AND: [{ paymentMethod: "STRIPE" }, { isPaid: true }] },
                 ],
             },
         });
+        const body = await res.json();
+        expect(body.dashboardData.totalPlatformFee).toBe(10);
+        expect(body.dashboardData.vendorEarnings).toBe(90);
+        expect(body.dashboardData.totalTransferred).toBe(90);
     });
 });

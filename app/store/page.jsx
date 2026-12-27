@@ -23,20 +23,28 @@ export default function Dashboard() {
     const [dashboardData, setDashboardData] = useState({
         totalProducts: 0,
         totalEarnings: 0,
+        totalRefunds: 0,
+        netSales: 0,
         totalPlatformFee: 0,
+        vendorEarnings: 0,
         totalTransferred: 0,
+        pendingTransferAmount: 0,
         pendingTransfersCount: 0,
         failedTransfersCount: 0,
+        reversedTransfersCount: 0,
         totalOrders: 0,
         ratings: [],
     })
 
     const dashboardCardsData = [
-        { title: 'Total Products', value: dashboardData.totalProducts, icon: ShoppingBasketIcon },
-        { title: 'Gross Order Total', value: currency + dashboardData.totalEarnings, icon: CircleDollarSignIcon },
-        { title: 'Platform Fee (10%)', value: currency + (dashboardData.totalPlatformFee || 0), icon: CircleDollarSignIcon },
-        { title: 'Transferred to Connect', value: currency + (dashboardData.totalTransferred || 0), icon: CircleDollarSignIcon },
+        { title: 'Gross Order Total', value: `${currency}${Number(dashboardData.totalEarnings || 0).toFixed(2)}`, icon: CircleDollarSignIcon },
+        { title: 'Refunds', value: `${currency}${Number(dashboardData.totalRefunds || 0).toFixed(2)}`, icon: CircleDollarSignIcon },
+        { title: 'Platform Fee (10%)', value: `${currency}${Number(dashboardData.totalPlatformFee || 0).toFixed(2)}`, icon: CircleDollarSignIcon },
+        { title: 'Net Store Earnings', value: `${currency}${Number(dashboardData.vendorEarnings || 0).toFixed(2)}`, icon: CircleDollarSignIcon },
+        { title: 'Transferred to Connect', value: `${currency}${Number(dashboardData.totalTransferred || 0).toFixed(2)}`, icon: CircleDollarSignIcon },
+        { title: 'Pending Transfer', value: `${currency}${Number(dashboardData.pendingTransferAmount || 0).toFixed(2)}`, icon: CircleDollarSignIcon },
         { title: 'Total Orders', value: dashboardData.totalOrders, icon: TagsIcon },
+        { title: 'Total Products', value: dashboardData.totalProducts, icon: ShoppingBasketIcon },
         { title: 'Total Ratings', value: dashboardData.ratings.length, icon: StarIcon },
     ]
 
@@ -119,11 +127,11 @@ export default function Dashboard() {
                 }
             </div>
 
-            {(dashboardData.pendingTransfersCount > 0 || dashboardData.failedTransfersCount > 0) && (
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-6 text-xs text-slate-600">
-                    Connect transfer status — Pending: <strong>{dashboardData.pendingTransfersCount}</strong> | Failed: <strong className="text-red-600">{dashboardData.failedTransfersCount}</strong>. Transfers move funds to your Stripe Express balance; bank payouts follow Stripe&apos;s payout schedule.
-                </div>
-            )}
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-6 text-xs text-slate-600">
+                Connect transfer status — Pending: <strong>{dashboardData.pendingTransfersCount || 0}</strong> | Failed:{' '}
+                <strong className="text-red-600">{dashboardData.failedTransfersCount || 0}</strong> | Reversed:{' '}
+                <strong>{dashboardData.reversedTransfersCount || 0}</strong>. Transfers move funds to your Stripe Express balance; bank payouts follow Stripe&apos;s payout schedule.
+            </div>
 
             <h2>Total Reviews</h2>
 
