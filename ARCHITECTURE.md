@@ -50,7 +50,8 @@ The checkout lifecycle is engineered for atomic consistency, zero double-payouts
 | 5. Webhook Ingestion & Idempotency (app/api/stripe/route.js)                      |
 |    - Verifies raw body with `constructDualStripeEvent` (`lib/stripeConnect.js`):  |
 |      tries `STRIPE_WEBHOOK_SECRET` first, then `STRIPE_CONNECT_WEBHOOK_SECRET`    |
-|    - Checks `prisma.stripeEvent.findUnique({ where: { id: event.id } })` first    |
+|    - Calculates `platformFee` (10%) & `vendorAmount` (90%) via `lib/financials.js` |
+|    - Syncs `charge.refunded`, `transfer.created`, and `transfer.failed` events     |
 |    - Filters on `checkout.session.completed` (ignores payment_intent.succeeded)   |
 |    - Handles `account.updated` via `mapStripeAccountStatus` (`active` requires    |
 |      `charges_enabled && payouts_enabled && details_submitted`, no `currently_due`|
@@ -68,7 +69,9 @@ The checkout lifecycle is engineered for atomic consistency, zero double-payouts
 +-----------------------------------------------------------------------------------+
 | 6. Vendor Connect Transfers (app/api/stripe/route.js)                             |
 |    - Dispatches Stripe Connect transfers strictly OUTSIDE the database transaction|
-|    - Net payout: `order.total * (1 - 0.10)` (10% platform commission deducted)    |
+|    - Passes `source_transaction` (`latest_charge`) & `transfer_group` so transfers|
+|      succeed even with $0 available balance; persists `transferId`/`transferStatus`|
+|    - Cancellation/refunds call `stripe.transfers.createReversal` idempotently     |
 |    - Transferred to seller's `stripeAccountId` with deterministic idempotency:    |
 |      `idempotencyKey: 'transfer_${transfer.orderId}'`                             |
 +-----------------------------------------------------------------------------------+

@@ -66,12 +66,12 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 
 ### 🛍️ Shopper Experience
 - **Instant Catalog Search**: Weighted PostgreSQL full-text search with single-category and min/max price filtering, sorting (`newest`, `price_asc`, `price_desc`, `rating`), and server-side pagination.
-- **Persistent Cart**: Global cart state synchronizing across devices using Redux Toolkit and server-validated `/api/cart`.
+- **Persistent Cart**: Global cart state with `localStorage` guest-cart merge on sign-in, synced via Redux Toolkit and server-validated `/api/cart`.
 - **Flexible Checkout**: Supports **Stripe Card Checkout** and **Cash on Delivery (COD)** with server-side price, coupon, and shipping calculation.
 - **Address Management**: Full create, edit, and delete delivery addresses with ownership checks.
 - **Member Plus Subscriptions**: Automated shipping fee waiver rules ($5 base shipping waived).
-- **Coupons & Promotions**: Dynamic discount calculations with targeted constraints (New Users, Plus Members, Expiration dates).
-- **Order Tracking, Cancellation & Verified Reviews**: Paginated order tracking, customer cancellation on `ORDER_PLACED` orders, and verified buyer star ratings (1–5) restricted strictly to `DELIVERED` orders containing the purchased product.
+- **Coupons & Promotions**: Dynamic discount calculations with targeted constraints (New Users, Plus Members, or either when both flags are enabled, plus Expiration dates).
+- **Order Tracking, Cancellation & Verified Reviews**: Paginated order tracking, customer cancellation on `ORDER_PLACED` orders, and verified buyer star ratings (1–5) with optional written reviews restricted strictly to `DELIVERED` orders containing the purchased product.
 
 ### 🏪 Vendor / Store Owner Portal
 - **Merchant Onboarding**: Custom storefront setup (branding, ImageKit-optimized logo, unique `/shop/[username]` path slug).
@@ -80,7 +80,7 @@ The platform provides dedicated experiences for **Shoppers**, **Vendors (Store O
 - **Store Analytics & Fulfillment**: Paginated, store-scoped order management enforcing an explicit state machine (`ORDER_PLACED` → `PROCESSING` → `SHIPPED` → `DELIVERED`, with `CANCELLED` rules and idempotent stock restoration/refunds).
 
 ### 🛡️ Platform Admin Dashboard
-- **Executive Metrics**: Visual metrics via Recharts covering revenue, total stores, total products, and non-cancelled paid/COD order volume.
+- **Executive Metrics**: Visual metrics via Recharts powered by shared integer-cent `lib/financials.js` covering gross sales, refunds, net sales, 10% platform commission, 90% vendor earnings, Connect transfers, pending/failed/reversed transfer counts, total stores, and total products.
 - **Store Moderation**: Review, approve, reject, or suspend vendor storefronts.
 - **Coupon Lifecycle Management**: Create, list, and delete sitewide or user-targeted discount campaigns (with automatic expiry via Inngest).
 
@@ -171,7 +171,7 @@ erDiagram
 
 | Method | Endpoint | Description | Access | Rate Limit |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/stripe` | Dual-secret Stripe Webhook (`STRIPE_WEBHOOK_SECRET` & `STRIPE_CONNECT_WEBHOOK_SECRET`) | Stripe Signature | Public |
+| `POST` | `/api/stripe` | Dual-secret webhook (`checkout.session.*`, `payment_intent.payment_failed`, `charge.refunded`, `transfer.*`, `account.updated`) | Stripe Signature | Public |
 | `POST` | `/api/stripe/connect` | Optional dedicated Stripe Connect webhook (`account.updated`) | Connect Signature | Public |
 | `GET` | `/api/inngest` | Inngest event webhook endpoint (`GET` / `POST` / `PUT`) | Inngest Signing Key | Public |
 | `GET` | `/api/admin/is-admin` | Check whether the current user has `publicMetadata.role === "admin"` | Admin | Admin-only |
@@ -336,6 +336,7 @@ shopkart_ecommerce/
 │   ├── checkout.test.js                # Checkout computation & discount tests
 │   ├── checkoutStock.test.js           # Atomic stock deduction & rollback tests
 │   ├── concurrency.integration.test.js # Real Postgres + Redis concurrency tests
+│   ├── financials.test.js              # Integer-cent split & dashboard summary tests
 │   ├── orderLifecycle.test.js          # State machine, cart validation, pagination tests
 │   ├── pauseAndRating.regression.test.js # P0 isPaused & P1 /api/rating regressions
 │   ├── paymentsWebhooks.integration.test.js # Signatures, expiry restore, multi-vendor
@@ -411,9 +412,6 @@ npm run test:e2e:ui
 
 # Run unit + integration tests together
 npm run test:all
-
-# Generate coverage report (requires @vitest/coverage-v8 installed locally)
-npm run test:coverage
 ```
 
 ---

@@ -82,6 +82,7 @@ Follow these exact numbered steps to verify critical business logic, security gu
 | Category | File Path | Coverage | Runs Offline / In CI |
 | :--- | :--- | :--- | :--- |
 | **Checkout Calculation Unit** | `__tests__/checkout.test.js` | Shipping fees, Plus member waiver, coupon discount % | Yes |
+| **Financial Split & Summary Unit** | `__tests__/financials.test.js` | Integer-cent split math, refunds, net sales, commission, vendor earnings, transfer states | Yes |
 | **Checkout Stock & Rollback Unit** | `__tests__/checkoutStock.test.js` | Integer stock deduction, oversell block, Redis/Stripe rollback | Yes |
 | **Catalog, Inventory & ImageKit Unit** | `__tests__/catalogInventory.test.js` | Validation, query caps, Lua/fallback/restore, cache bump, audit sanitization, ImageKit cleanup, CRUD ownership | Yes |
 | **Order Lifecycle & Cart Unit** | `__tests__/orderLifecycle.test.js` | Server pricing, Zod schemas, state machine, role cancellation, cart stock check, order pagination | Yes |
@@ -135,7 +136,6 @@ npm run build
 
 > **Note on skipped / external tests:**
 > - `concurrency.integration.test.js` is intentionally skipped during normal `npm test` runs so it never touches a live or production database. It refuses to run if `NODE_ENV=production` unless `ALLOW_TEST_DB=true`.
-> - `npm run test:coverage` is configured in `package.json`; install `@vitest/coverage-v8` locally if you need HTML/text coverage reports.
 
 ---
 
