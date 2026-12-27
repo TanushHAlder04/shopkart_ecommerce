@@ -21,6 +21,7 @@ An enterprise-grade, high-concurrency multi-vendor e-commerce platform engineere
 - [Usage & User Flows](#-usage--user-flows)
 - [Testing & Quality Assurance](#-testing)
 - [Project Structure](#-project-structure)
+- [Future Scope](#-future-scope)
 - [License](#-license)
 - [Contact](#-contact)
 
@@ -321,7 +322,7 @@ UPSTASH_REDIS_REST_TOKEN="your_upstash_rest_token"
 To test Stripe payments and automatic order fulfillment locally, forward webhooks using the Stripe CLI:
 
 ```bash
-stripe listen --forward-to localhost:3000/api/stripe
+stripe listen --forward-to localhost:3000/api/stripe --forward-connect-to localhost:3000/api/stripe
 ```
 
 ---
@@ -419,7 +420,7 @@ npm run test:all
 ## 🔮 Future Scope
 
 - **Multi-Category Filtering & Cursor Pagination**: Support selecting multiple categories at once and cursor-based pagination for very large catalogs.
-- **Admin Coupon Edit/Pause & Commission Analytics**: Add endpoints to edit/deactivate existing coupons and display net platform commission breakdowns on `/admin`.
+- **Admin Coupon Edit/Pause**: Add endpoints to edit/deactivate existing coupons on `/admin`.
 - **Tax Engine Integration**: Wire Stripe Tax or regional GST/VAT rate tables into `lib/checkoutPricing.js` (currently defaults to `0`).
 - **SKU / Product Variants**: Add per-variant attributes (size, color) and independent variant stock quantities.
 - **Transfer Failure Retry Queue**: Use Inngest to retry failed post-payment `stripe.transfers.create` vendor payouts.
