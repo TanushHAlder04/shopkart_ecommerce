@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@clerk/nextjs';
 import { useDispatch } from 'react-redux';
 import { addRating } from '@/lib/features/rating/ratingSlice';
+import { addProductRating } from '@/lib/features/product/productSlice';
 import { extractApiError } from '@/lib/apiResponse';
 import axios from 'axios';
 
@@ -48,6 +49,7 @@ const RatingModal = ({ ratingModal, setRatingModal }) => {
             const payload = data?.data || data;
             if (payload?.rating) {
                 dispatch(addRating(payload.rating));
+                dispatch(addProductRating(payload.rating));
             }
             toast.success(payload?.message || 'Rating added successfully');
             setRating(0);

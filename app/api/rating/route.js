@@ -1,5 +1,6 @@
 import { apiError, apiHandleError, apiOk, ERROR_CODES } from "@/lib/apiResponse";
 import { prisma } from "@/lib/prisma";
+import { invalidateProductCache } from "@/lib/productCache";
 import { formatZodError, ratingCreateSchema } from "@/lib/validationSchemas";
 import { checkRateLimit, reviewLimiter } from "@/middlewares/rateLimit";
 import { auth } from "@clerk/nextjs/server";
@@ -83,7 +84,10 @@ export async function POST(request) {
 
         const createdRating = await prisma.rating.create({
             data: { userId, productId, rating, review: normalizedReview, orderId },
+            include: { user: { select: { name: true, image: true } } },
         });
+
+        await invalidateProductCache();
 
         return apiOk({ rating: createdRating, message: "Rating added successfully" }, 201);
     } catch (error) {

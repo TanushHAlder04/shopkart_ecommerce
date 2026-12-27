@@ -315,6 +315,7 @@ describe("P1 Regression: /api/rating Authorization & Validation", () => {
                     rating: payload.rating,
                     review: "",
                 },
+                include: { user: { select: { name: true, image: true } } },
             });
         }
     });
