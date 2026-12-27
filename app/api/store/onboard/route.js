@@ -68,6 +68,16 @@ export async function POST(request) {
         return NextResponse.json({ url: accountLink.url });
     } catch (error) {
         console.error("Stripe Connect onboarding error:", error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const message = error?.message || "Failed to initialize Stripe Connect onboarding";
+        if (message.includes("Accounts v1")) {
+            return NextResponse.json(
+                {
+                    error:
+                        "Stripe Accounts v1 creation is disabled on this Stripe account. Enable Accounts v1 support at https://dashboard.stripe.com/settings/developers/api-policies/feat_accounts_v1_support or migrate Connect onboarding to Accounts v2.",
+                },
+                { status: 400 }
+            );
+        }
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

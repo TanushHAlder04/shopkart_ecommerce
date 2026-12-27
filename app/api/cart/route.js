@@ -1,7 +1,7 @@
 import { apiError, apiHandleError, apiOk, ERROR_CODES } from "@/lib/apiResponse";
 import { prisma } from "@/lib/prisma";
 import { cartPayloadSchema, formatZodError } from "@/lib/validationSchemas";
-import { auth } from "@clerk/nextjs/server";
+import { auth, clerkClient } from "@clerk/nextjs/server";
 
 // Update User Cart with strict server-side validation
 export async function POST(request) {
@@ -64,10 +64,32 @@ export async function POST(request) {
             }
         }
 
-        await prisma.user.update({
+        // Ensure the Clerk user exists in PostgreSQL (handles delayed Inngest sync or freshly reset DBs)
+        const existingUser = await prisma.user.findUnique({
             where: { id: userId },
-            data: { cart },
+            select: { id: true },
         });
+
+        if (!existingUser) {
+            const client = await clerkClient();
+            const clerkUser = await client.users.getUser(userId);
+            await prisma.user.upsert({
+                where: { id: userId },
+                update: { cart },
+                create: {
+                    id: userId,
+                    email: clerkUser.emailAddresses?.[0]?.emailAddress || "",
+                    name: `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() || "User",
+                    image: clerkUser.imageUrl || "",
+                    cart,
+                },
+            });
+        } else {
+            await prisma.user.update({
+                where: { id: userId },
+                data: { cart },
+            });
+        }
 
         return apiOk({ cart, message: "Cart updated" });
     } catch (error) {
