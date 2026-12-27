@@ -1,8 +1,10 @@
-# 🛒 ShopKart — Modern Enterprise Multi-Vendor E-Commerce Platform
+# 🛒 ShopKart — Multi-Vendor E-Commerce Platform
 
 [![CI](https://github.com/TanushHAlder04/shopkart_ecommerce/actions/workflows/ci.yml/badge.svg)](https://github.com/TanushHAlder04/shopkart_ecommerce/actions/workflows/ci.yml)
+**Live Demo:** <!-- Replace with your deployed Vercel URL --> [Add Live Demo Link](https://shopkart-ecommerce-five.vercel.app/)
 
-An enterprise-grade, high-concurrency multi-vendor e-commerce platform engineered with **Next.js 15 (App Router)**, **Prisma ORM**, **Neon PostgreSQL**, **Clerk Authentication**, **Stripe Connect**, **Upstash Redis**, and **Redux Toolkit**.
+
+A full-stack, production-style multi-vendor e-commerce platform built with Next.js 15, Prisma, PostgreSQL, Clerk, Stripe Connect, and Upstash Redis, focusing on marketplace architecture, concurrency control, payment workflows, and secure RBAC.
 
 
 ---
@@ -32,6 +34,18 @@ An enterprise-grade, high-concurrency multi-vendor e-commerce platform engineere
 **ShopKart** solves the fundamental challenges of multi-vendor digital commerce: race-condition inventory overselling during traffic spikes, multi-seller automated revenue splits, distributed rate limiting against bots, and transactional webhook idempotency.
 
 The platform provides dedicated experiences for **Shoppers**, **Vendors (Store Owners)**, and **Platform Administrators**, providing end-to-end workflows from storefront setup to product delivery and automated payouts.
+
+```mermaid
+flowchart LR
+    User["Browser (Shopper / Vendor / Admin)"] --> App["Next.js 15 App Router"]
+    App --> Clerk["Clerk Auth & RBAC"]
+    App --> Redis["Upstash Redis (Lua + Cache + Rate Limit)"]
+    App --> DB["Neon PostgreSQL (Prisma + FOR UPDATE)"]
+    App --> Stripe["Stripe Connect (Checkout + Transfers)"]
+    Stripe -- "Dual-Secret Webhooks" --> App
+    App --> IK["ImageKit CDN"]
+    App --> Inngest["Inngest Jobs"]
+```
 
 ---
 
