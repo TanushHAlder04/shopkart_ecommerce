@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { fetchProducts } from "@/lib/features/product/productSlice";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { fetchUserRatings } from "@/lib/features/rating/ratingSlice";
-import { fetchCart, uploadCart } from "@/lib/features/cart/cartSlice";
+import { fetchCart, hydrateGuestCart, uploadCart } from "@/lib/features/cart/cartSlice";
 import { fetchAddress } from "@/lib/features/address/addressSlice";
 
 export default function PublicLayout({ children }) {
@@ -21,6 +21,7 @@ export default function PublicLayout({ children }) {
 
     useEffect(()=>{
         dispatch(fetchProducts({}))
+        dispatch(hydrateGuestCart())
     },[])
 
     useEffect(()=>{

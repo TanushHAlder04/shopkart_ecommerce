@@ -1,17 +1,40 @@
 'use client'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast';
 import { X, Sparkles } from 'lucide-react';
 
+const BANNER_DISMISSED_KEY = 'shopkart_banner_new20_dismissed';
+
 export default function Banner({ isOpen: controlledIsOpen, setIsOpen: controlledSetIsOpen }) {
-    const [internalIsOpen, setInternalIsOpen] = useState(true);
+    const [internalIsOpen, setInternalIsOpen] = useState(false);
 
     const isControlled = controlledIsOpen !== undefined && controlledSetIsOpen !== undefined;
     const isOpen = isControlled ? controlledIsOpen : internalIsOpen;
     const setIsOpen = isControlled ? controlledSetIsOpen : setInternalIsOpen;
 
-    const handleClaim = () => {
+    useEffect(() => {
+        if (isControlled || typeof window === 'undefined') return;
+        try {
+            const dismissed = window.localStorage.getItem(BANNER_DISMISSED_KEY) === '1';
+            setInternalIsOpen(!dismissed);
+        } catch {
+            setInternalIsOpen(true);
+        }
+    }, [isControlled]);
+
+    const dismissBanner = () => {
         setIsOpen(false);
+        if (typeof window !== 'undefined') {
+            try {
+                window.localStorage.setItem(BANNER_DISMISSED_KEY, '1');
+            } catch {
+                // Ignore storage quota/privacy errors
+            }
+        }
+    };
+
+    const handleClaim = () => {
+        dismissBanner();
         toast.success('Coupon NEW20 copied to clipboard!');
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
             navigator.clipboard.writeText('NEW20');
@@ -40,7 +63,7 @@ export default function Banner({ isOpen: controlledIsOpen, setIsOpen: controlled
                         Claim Offer
                     </button>
                     <button
-                        onClick={() => setIsOpen(false)}
+                        onClick={dismissBanner}
                         type="button"
                         aria-label="Dismiss notification"
                         className="p-1 hover:bg-white/20 rounded-lg text-white/90 hover:text-white transition-colors cursor-pointer"

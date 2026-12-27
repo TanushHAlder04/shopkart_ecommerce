@@ -25,6 +25,7 @@ const OrderItem = ({ order, onCancelled }) => {
 
     const { getToken } = useAuth();
     const { ratings } = useSelector(state => state.rating);
+    const ratingList = Array.isArray(ratings) ? ratings : [];
 
     const canCancel = order.status === "ORDER_PLACED";
     const statusClass = STATUS_STYLES[order.status] || "text-slate-500 bg-slate-100";
@@ -69,8 +70,8 @@ const OrderItem = ({ order, onCancelled }) => {
                                     <p>{currency}{item.price} Qty : {item.quantity} </p>
                                     <p className="mb-1">{new Date(order.createdAt).toDateString()}</p>
                                     <div>
-                                        {ratings.find(rating => order.id === rating.orderId && item.product.id === rating.productId)
-                                            ? <Rating value={ratings.find(rating => order.id === rating.orderId && item.product.id === rating.productId).rating} />
+                                        {ratingList.find(rating => order.id === rating.orderId && item.product.id === rating.productId)
+                                            ? <Rating value={ratingList.find(rating => order.id === rating.orderId && item.product.id === rating.productId).rating} />
                                             : <button onClick={() => setRatingModal({ orderId: order.id, productId: item.product.id })} className={`text-blue-600 hover:bg-blue-50 font-medium px-2 py-0.5 rounded transition ${order.status !== "DELIVERED" && 'hidden'}`}>Rate Product</button>
                                         }
                                     </div>
