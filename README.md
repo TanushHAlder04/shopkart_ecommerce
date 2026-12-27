@@ -1,7 +1,7 @@
 # 🛒 ShopKart — Multi-Vendor E-Commerce Platform
 
 [![CI](https://github.com/TanushHAlder04/shopkart_ecommerce/actions/workflows/ci.yml/badge.svg)](https://github.com/TanushHAlder04/shopkart_ecommerce/actions/workflows/ci.yml)
-**Live Demo:** <!-- Replace with your deployed Vercel URL --> [Add Live Demo Link](https://shopkart-ecommerce-five.vercel.app/)
+**Live Demo:** <!-- Replace with your deployed Vercel URL --> [https://shopkart-ecommerce-five.vercel.app/](https://shopkart-ecommerce-five.vercel.app/)
 
 
 A full-stack, production-style multi-vendor e-commerce platform built with Next.js 15, Prisma, PostgreSQL, Clerk, Stripe Connect, and Upstash Redis, focusing on marketplace architecture, concurrency control, payment workflows, and secure RBAC.
