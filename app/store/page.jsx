@@ -23,13 +23,19 @@ export default function Dashboard() {
     const [dashboardData, setDashboardData] = useState({
         totalProducts: 0,
         totalEarnings: 0,
+        totalPlatformFee: 0,
+        totalTransferred: 0,
+        pendingTransfersCount: 0,
+        failedTransfersCount: 0,
         totalOrders: 0,
         ratings: [],
     })
 
     const dashboardCardsData = [
         { title: 'Total Products', value: dashboardData.totalProducts, icon: ShoppingBasketIcon },
-        { title: 'Total Earnings', value: currency + dashboardData.totalEarnings, icon: CircleDollarSignIcon },
+        { title: 'Gross Order Total', value: currency + dashboardData.totalEarnings, icon: CircleDollarSignIcon },
+        { title: 'Platform Fee (10%)', value: currency + (dashboardData.totalPlatformFee || 0), icon: CircleDollarSignIcon },
+        { title: 'Transferred to Connect', value: currency + (dashboardData.totalTransferred || 0), icon: CircleDollarSignIcon },
         { title: 'Total Orders', value: dashboardData.totalOrders, icon: TagsIcon },
         { title: 'Total Ratings', value: dashboardData.ratings.length, icon: StarIcon },
     ]
@@ -112,6 +118,12 @@ export default function Dashboard() {
                     ))
                 }
             </div>
+
+            {(dashboardData.pendingTransfersCount > 0 || dashboardData.failedTransfersCount > 0) && (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-6 text-xs text-slate-600">
+                    Connect transfer status — Pending: <strong>{dashboardData.pendingTransfersCount}</strong> | Failed: <strong className="text-red-600">{dashboardData.failedTransfersCount}</strong>. Transfers move funds to your Stripe Express balance; bank payouts follow Stripe&apos;s payout schedule.
+                </div>
+            )}
 
             <h2>Total Reviews</h2>
 

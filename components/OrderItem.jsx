@@ -75,11 +75,11 @@ const OrderItem = ({ order, onCancelled }) => {
                                             : <button onClick={() => setRatingModal({ orderId: order.id, productId: item.product.id })} className={`text-blue-600 hover:bg-blue-50 font-medium px-2 py-0.5 rounded transition ${order.status !== "DELIVERED" && 'hidden'}`}>Rate Product</button>
                                         }
                                     </div>
-                                    {ratingModal && <RatingModal ratingModal={ratingModal} setRatingModal={setRatingModal} />}
                                 </div>
                             </div>
                         ))}
                     </div>
+                    {ratingModal && <RatingModal ratingModal={ratingModal} setRatingModal={setRatingModal} />}
                 </td>
 
                 <td className="text-center max-md:hidden">{currency}{order.total}</td>

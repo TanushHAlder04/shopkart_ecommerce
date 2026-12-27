@@ -275,6 +275,9 @@ export async function placeOrderAction(formData) {
                     ],
                     expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
                     mode: "payment",
+                    payment_intent_data: {
+                        transfer_group: `CHECKOUT_${orderIds[0]}`,
+                    },
                     success_url: `${origin}/loading?nextUrl=orders&orderId=${encodeURIComponent(
                         orderIds.join(",")
                     )}`,

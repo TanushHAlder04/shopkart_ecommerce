@@ -283,11 +283,40 @@ describe("P1 Regression: /api/rating Authorization & Validation", () => {
         expect(res.status).toBe(401);
     });
 
-    it("rejects invalid request payload with 400", async () => {
+    it("rejects invalid rating value (>5) with 400", async () => {
         const res = await postRating(
             makeReq({ orderId: "ord_1", productId: "prod_1", rating: 6, review: "" })
         );
         expect(res.status).toBe(400);
+    });
+
+    it("allows rating with NO written review, empty review, or whitespace-only review", async () => {
+        mockPrisma.order.findFirst.mockResolvedValue({
+            id: "ord_1",
+            userId: "user_owner",
+            status: "DELIVERED",
+            orderItems: [{ productId: "prod_1" }],
+        });
+        mockPrisma.rating.findFirst.mockResolvedValue(null);
+        mockPrisma.rating.create.mockResolvedValue({ id: "rat_no_rev", rating: 5, review: "" });
+
+        for (const payload of [
+            { orderId: "ord_1", productId: "prod_1", rating: 5 },
+            { orderId: "ord_1", productId: "prod_1", rating: 4, review: "" },
+            { orderId: "ord_1", productId: "prod_1", rating: 3, review: "    " },
+        ]) {
+            const res = await postRating(makeReq(payload));
+            expect(res.status).toBe(201);
+            expect(mockPrisma.rating.create).toHaveBeenLastCalledWith({
+                data: {
+                    userId: "user_owner",
+                    productId: "prod_1",
+                    orderId: "ord_1",
+                    rating: payload.rating,
+                    review: "",
+                },
+            });
+        }
     });
 
     it("rejects another user's order with 403", async () => {

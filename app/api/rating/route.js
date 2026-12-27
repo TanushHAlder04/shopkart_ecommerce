@@ -29,6 +29,7 @@ export async function POST(request) {
 
         // userId is derived exclusively from the authenticated Clerk session
         const { orderId, productId, rating, review } = parsed.data;
+        const normalizedReview = typeof review === "string" ? review.trim() : "";
 
         const order = await prisma.order.findFirst({
             where: { id: orderId, userId },
@@ -81,7 +82,7 @@ export async function POST(request) {
         }
 
         const createdRating = await prisma.rating.create({
-            data: { userId, productId, rating, review, orderId },
+            data: { userId, productId, rating, review: normalizedReview, orderId },
         });
 
         return apiOk({ rating: createdRating, message: "Rating added successfully" }, 201);

@@ -87,6 +87,12 @@ model Order {
     isPaid             Boolean       @default(false)
     paymentMethod      PaymentMethod
     paymentIntentId    String?
+    platformFee        Float         @default(0)
+    vendorAmount       Float         @default(0)
+    transferId         String?
+    transferStatus     String        @default("pending")
+    transferError      String?
+    transferReversalId String?
     cancelledAt        DateTime?
     cancelledBy        String?
     cancellationReason String?

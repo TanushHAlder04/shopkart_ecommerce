@@ -37,7 +37,9 @@ const ProductDescription = ({ product }) => {
                                         <StarIcon key={index} size={18} className='text-transparent mt-0.5' fill={item.rating >= index + 1 ? "#00C950" : "#D1D5DB"} />
                                     ))}
                                 </div>
-                                <p className="text-sm max-w-lg my-4">{item.review}</p>
+                                {item.review?.trim() && (
+                                    <p className="text-sm max-w-lg my-4">{item.review}</p>
+                                )}
                                 <p className="font-medium text-slate-800">{item.user.name}</p>
                                 <p className="mt-3 font-light">{new Date(item.createdAt).toDateString()}</p>
                             </div>

@@ -4,7 +4,26 @@ import { prisma } from "@/lib/prisma";
 import { restoreStockInRedis } from "@/lib/inventory";
 import { invalidateProductCache } from "@/lib/productCache";
 import { recordAuditLog } from "@/lib/audit";
-import { applyAccountUpdatedEvent, constructDualStripeEvent } from "@/lib/stripeConnect";
+import {
+    applyAccountUpdatedEvent,
+    constructDualStripeEvent,
+    syncConnectedAccountFromStripe,
+} from "@/lib/stripeConnect";
+
+const PLATFORM_COMMISSION_RATE = 0.10; // 10% platform commission
+
+function computeSplitAmounts(orderTotal) {
+    const totalCents = Math.max(0, Math.round(Number(orderTotal || 0) * 100));
+    const platformFeeCents = Math.round(totalCents * PLATFORM_COMMISSION_RATE);
+    const vendorAmountCents = Math.max(0, totalCents - platformFeeCents);
+    return {
+        totalCents,
+        platformFeeCents,
+        vendorAmountCents,
+        platformFee: parseFloat((platformFeeCents / 100).toFixed(2)),
+        vendorAmount: parseFloat((vendorAmountCents / 100).toFixed(2)),
+    };
+}
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -51,10 +70,21 @@ export async function POST(request) {
                     // Defense in depth: skip if already paid (e.g. race condition)
                     if (!existingOrder || existingOrder.isPaid) continue;
 
+                    const split = computeSplitAmounts(existingOrder.total);
+                    const hasStripeAccount = Boolean(existingOrder.store?.stripeAccountId);
+                    const initialTransferStatus = !hasStripeAccount
+                        ? "skipped_unlinked"
+                        : existingOrder.store.stripeAccountStatus === "active"
+                            ? "pending"
+                            : "skipped_not_active";
+
                     const order = await tx.order.update({
                         where: { id },
                         data: {
                             isPaid: true,
+                            platformFee: split.platformFee,
+                            vendorAmount: split.vendorAmount,
+                            transferStatus: initialTransferStatus,
                             ...(session.payment_intent
                                 ? { paymentIntentId: String(session.payment_intent) }
                                 : {}),
@@ -63,16 +93,17 @@ export async function POST(request) {
                     });
 
                     // Collect transfer info — actual Stripe API call happens AFTER transaction commits
-                    if (order.store && order.store.stripeAccountId && order.store.stripeAccountStatus === "active") {
-                        const platformCommissionRate = 0.10; // 10% platform fee
-                        const netPayout = Math.round(order.total * (1 - platformCommissionRate) * 100);
+                    if (hasStripeAccount && split.vendorAmountCents > 0) {
                         pendingTransfers.push({
-                            amount: netPayout,
+                            amount: split.vendorAmountCents,
                             currency: "usd",
                             destination: order.store.stripeAccountId,
                             transfer_group: `ORDER_${order.id}`,
                             orderId: order.id,
-                            storeId: order.storeId,
+                            store: order.store,
+                            paymentIntentId: session.payment_intent
+                                ? String(session.payment_intent)
+                                : null,
                         });
                     }
                 }
@@ -86,22 +117,98 @@ export async function POST(request) {
                 }
             });
 
+            // Retrieve source charge ID once (links transfer directly to incoming payment
+            // so Separate Charges and Transfers succeeds even when available balance is $0)
+            let sourceTransactionId = null;
+            if (session.payment_intent && typeof stripe.paymentIntents?.retrieve === "function") {
+                try {
+                    const pi = await stripe.paymentIntents.retrieve(String(session.payment_intent));
+                    if (pi?.latest_charge) {
+                        sourceTransactionId =
+                            typeof pi.latest_charge === "string"
+                                ? pi.latest_charge
+                                : pi.latest_charge.id;
+                    }
+                } catch (piErr) {
+                    console.warn("Could not retrieve latest_charge for source_transaction:", piErr?.message);
+                }
+            }
+
             // Dispatch Stripe Connect transfers OUTSIDE the DB transaction
             for (const transfer of pendingTransfers) {
                 try {
-                    await stripe.transfers.create(
-                        {
-                            amount: transfer.amount,
-                            currency: transfer.currency,
-                            destination: transfer.destination,
-                            transfer_group: transfer.transfer_group,
+                    let storeRecord = transfer.store;
+                    if (storeRecord?.stripeAccountStatus !== "active") {
+                        storeRecord = await syncConnectedAccountFromStripe(storeRecord);
+                    }
+
+                    if (storeRecord?.stripeAccountStatus !== "active") {
+                        await prisma.order.update?.({
+                            where: { id: transfer.orderId },
+                            data: {
+                                transferStatus: "skipped_not_active",
+                                transferError: `Store Stripe account status is ${storeRecord?.stripeAccountStatus || "unknown"}`,
+                            },
+                        });
+                        continue;
+                    }
+
+                    const payload = {
+                        amount: transfer.amount,
+                        currency: transfer.currency,
+                        destination: transfer.destination,
+                        transfer_group: transfer.transfer_group,
+                        ...(sourceTransactionId ? { source_transaction: sourceTransactionId } : {}),
+                    };
+
+                    const createdTransfer = await stripe.transfers.create(payload, {
+                        idempotencyKey: `transfer_${transfer.orderId}`,
+                    });
+
+                    await prisma.order.update?.({
+                        where: { id: transfer.orderId },
+                        data: {
+                            transferId: createdTransfer?.id || null,
+                            transferStatus: "created",
+                            transferError: null,
                         },
-                        {
-                            idempotencyKey: `transfer_${transfer.orderId}`,
-                        }
-                    );
+                    });
+
+                    await recordAuditLog({
+                        actorId: "stripe_webhook",
+                        actorRole: "system",
+                        action: "VENDOR_TRANSFER_CREATED",
+                        resourceType: "Order",
+                        resourceId: transfer.orderId,
+                        details: {
+                            storeId: transfer.store?.id,
+                            transferId: createdTransfer?.id,
+                            amountCents: transfer.amount,
+                        },
+                    });
                 } catch (transferErr) {
-                    console.error(`Failed vendor transfer for store ${transfer.storeId}:`, transferErr);
+                    const safeError = String(transferErr?.message || "Transfer failed").slice(0, 300);
+                    console.error(`Failed vendor transfer for store ${transfer.store?.id}:`, safeError);
+
+                    await prisma.order.update?.({
+                        where: { id: transfer.orderId },
+                        data: {
+                            transferStatus: "failed",
+                            transferError: safeError,
+                        },
+                    });
+
+                    await recordAuditLog({
+                        actorId: "stripe_webhook",
+                        actorRole: "system",
+                        action: "VENDOR_TRANSFER_FAILED",
+                        resourceType: "Order",
+                        resourceId: transfer.orderId,
+                        details: {
+                            storeId: transfer.store?.id,
+                            error: safeError,
+                        },
+                    });
                 }
             }
 
@@ -227,6 +334,37 @@ export async function POST(request) {
                         },
                     });
                 }
+                break;
+            }
+
+            case "transfer.failed": {
+                const transfer = event.data.object;
+                await prisma.$transaction(async (tx) => {
+                    await tx.stripeEvent.create({ data: { id: event.id } });
+                    if (transfer?.id) {
+                        await tx.order.updateMany({
+                            where: { transferId: transfer.id },
+                            data: {
+                                transferStatus: "failed",
+                                transferError: "Transfer failed in Stripe",
+                            },
+                        });
+                    }
+                });
+                break;
+            }
+
+            case "transfer.created": {
+                const transfer = event.data.object;
+                await prisma.$transaction(async (tx) => {
+                    await tx.stripeEvent.create({ data: { id: event.id } });
+                    if (transfer?.id) {
+                        await tx.order.updateMany({
+                            where: { transferId: transfer.id },
+                            data: { transferStatus: "created", transferError: null },
+                        });
+                    }
+                });
                 break;
             }
 

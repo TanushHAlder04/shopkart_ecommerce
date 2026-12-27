@@ -35,10 +35,29 @@ export async function GET(request){
             include: {user: true , product: true}        
         })
 
+        const totalEarnings = parseFloat(orders.reduce((acc, order) => acc + Number(order.total || 0), 0).toFixed(2))
+        const totalPlatformFee = parseFloat(orders.reduce((acc, order) => acc + Number(order.platformFee || 0), 0).toFixed(2))
+        const totalTransferred = parseFloat(
+            orders
+                .filter((order) => order.transferStatus === "created")
+                .reduce((acc, order) => acc + Number(order.vendorAmount || 0), 0)
+                .toFixed(2)
+        )
+        const pendingTransfersCount = orders.filter(
+            (order) => order.paymentMethod === "STRIPE" && order.isPaid && order.transferStatus === "pending"
+        ).length
+        const failedTransfersCount = orders.filter(
+            (order) => order.transferStatus === "failed"
+        ).length
+
         const dashboardData = {
             ratings,
             totalOrders: orders.length,
-            totalEarnings: Math.round(orders.reduce((acc, order)=> acc + order.total, 0)),
+            totalEarnings,
+            totalPlatformFee,
+            totalTransferred,
+            pendingTransfersCount,
+            failedTransfersCount,
             totalProducts: products.length
         }
 
